@@ -1,0 +1,193 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model Seller {
+  id        String   @id @default(cuid())
+  name      String
+  storeName String
+  email     String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  products         Product[]
+  liveSessions     LiveSession[]
+  shortVideos      ShortVideo[]
+  flashSales       FlashSale[]
+  aiGenerationLogs AiGenerationLog[]
+}
+
+model Product {
+  id          String   @id @default(cuid())
+  sellerId    String
+  title       String
+  description String   @default("")
+  price       Int
+  stock       Int      @default(0)
+  category    String   @default("Umum")
+  imageUrl    String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  seller             Seller               @relation(fields: [sellerId], references: [id], onDelete: Cascade)
+  liveSessionLinks   LiveSessionProduct[]
+  shortVideos        ShortVideo[]
+  flashSaleItems     FlashSaleItem[]
+  aiGenerationLogs   AiGenerationLog[]
+
+  @@index([sellerId])
+}
+
+// ==========================================
+// 1. LIVE & SHORT VIDEO
+// ==========================================
+
+enum LiveStatus {
+  SCHEDULED
+  LIVE
+  ENDED
+}
+
+model LiveSession {
+  id           String     @id @default(cuid())
+  sellerId     String
+  title        String
+  description  String     @default("")
+  status       LiveStatus @default(SCHEDULED)
+  streamKey    String     @unique
+  playbackUrl  String?
+  thumbnailUrl String?
+  viewerCount  Int        @default(0)
+  scheduledAt  DateTime?
+  startedAt    DateTime?
+  endedAt      DateTime?
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  seller   Seller               @relation(fields: [sellerId], references: [id], onDelete: Cascade)
+  products LiveSessionProduct[]
+
+  @@index([sellerId, status])
+}
+
+model LiveSessionProduct {
+  id            String   @id @default(cuid())
+  liveSessionId String
+  productId     String
+  isPinned      Boolean  @default(false)
+  displayOrder  Int      @default(0)
+  createdAt     DateTime @default(now())
+
+  liveSession LiveSession @relation(fields: [liveSessionId], references: [id], onDelete: Cascade)
+  product     Product     @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@unique([liveSessionId, productId])
+}
+
+enum VideoStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+model ShortVideo {
+  id              String      @id @default(cuid())
+  sellerId        String
+  productId       String?
+  title           String
+  caption         String      @default("")
+  videoUrl        String
+  thumbnailUrl    String?
+  durationSeconds Int         @default(0)
+  status          VideoStatus @default(DRAFT)
+  viewCount       Int         @default(0)
+  likeCount       Int         @default(0)
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+
+  seller  Seller   @relation(fields: [sellerId], references: [id], onDelete: Cascade)
+  product Product? @relation(fields: [productId], references: [id], onDelete: SetNull)
+
+  @@index([sellerId, status])
+}
+
+// ==========================================
+// 2. FLASH SALE
+// ==========================================
+
+enum FlashSaleStatus {
+  DRAFT
+  ACTIVE
+  ENDED
+  CANCELLED
+}
+
+model FlashSale {
+  id          String          @id @default(cuid())
+  sellerId    String
+  title       String
+  description String          @default("")
+  startAt     DateTime
+  endAt       DateTime
+  status      FlashSaleStatus @default(DRAFT)
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+
+  seller Seller          @relation(fields: [sellerId], references: [id], onDelete: Cascade)
+  items  FlashSaleItem[]
+
+  @@index([sellerId, status])
+}
+
+model FlashSaleItem {
+  id          String   @id @default(cuid())
+  flashSaleId String
+  productId   String
+  promoPrice  Int
+  quota       Int
+  soldCount   Int      @default(0)
+  maxPerBuyer Int      @default(1)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  flashSale FlashSale @relation(fields: [flashSaleId], references: [id], onDelete: Cascade)
+  product   Product   @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@unique([flashSaleId, productId])
+}
+
+// ==========================================
+// 3. AI ASSISTANT FOR SELLER
+// ==========================================
+
+enum AiTaskType {
+  LISTING_COPY
+  PRICE_RECOMMENDATION
+  CHAT_REPLY
+}
+
+enum AiProvider {
+  GEMINI
+  MOCK
+}
+
+model AiGenerationLog {
+  id           String     @id @default(cuid())
+  sellerId     String
+  productId    String?
+  taskType     AiTaskType
+  provider     AiProvider
+  promptInput  String
+  resultOutput String
+  createdAt    DateTime   @default(now())
+
+  seller  Seller   @relation(fields: [sellerId], references: [id], onDelete: Cascade)
+  product Product? @relation(fields: [productId], references: [id], onDelete: SetNull)
+
+  @@index([sellerId, taskType])
+}

@@ -1,0 +1,362 @@
+import crypto from 'node:crypto';
+import { Router } from 'express';
+import { LiveStatus, VideoStatus } from '@prisma/client';
+import { z } from 'zod';
+import { prisma } from '../../lib/prisma';
+import { AppError, sendSuccess } from '../../lib/http';
+import { validateBody } from '../../middleware/validate';
+
+const router = Router();
+
+// ==========================================
+// LIVE SESSIONS
+// ==========================================
+
+const createLiveSessionSchema = z.object({
+  sellerId: z.string().min(1),
+  title: z.string().min(3).max(160),
+  description: z.string().max(2000).optional().default(''),
+  thumbnailUrl: z.string().url().optional().nullable(),
+  scheduledAt: z.coerce.date().optional().nullable(),
+  productIds: z.array(z.string().min(1)).optional().default([]),
+});
+
+const updateLiveSessionSchema = z.object({
+  title: z.string().min(3).max(160).optional(),
+  description: z.string().max(2000).optional(),
+  thumbnailUrl: z.string().url().optional().nullable(),
+  scheduledAt: z.coerce.date().optional().nullable(),
+  viewerCount: z.number().int().min(0).optional(),
+});
+
+const updateLiveStatusSchema = z.object({
+  status: z.nativeEnum(LiveStatus),
+});
+
+const attachLiveProductSchema = z.object({
+  productId: z.string().min(1),
+  isPinned: z.boolean().optional().default(false),
+  displayOrder: z.number().int().min(0).optional().default(0),
+});
+
+const updateLiveProductSchema = z.object({
+  isPinned: z.boolean().optional(),
+  displayOrder: z.number().int().min(0).optional(),
+});
+
+router.get('/live-sessions', async (req, res) => {
+  const sellerId = typeof req.query.sellerId === 'string' ? req.query.sellerId : undefined;
+  const statusParam = typeof req.query.status === 'string' ? req.query.status : undefined;
+  const status =
+    statusParam && Object.values(LiveStatus).includes(statusParam as LiveStatus)
+      ? (statusParam as LiveStatus)
+      : undefined;
+
+  const sessions = await prisma.liveSession.findMany({
+    where: {
+      ...(sellerId ? { sellerId } : {}),
+      ...(status ? { status } : {}),
+    },
+    include: {
+      products: {
+        include: { product: true },
+        orderBy: [{ isPinned: 'desc' }, { displayOrder: 'asc' }],
+      },
+    },
+    orderBy: { createdAt: 'desc' },
+  });
+
+  sendSuccess(res, sessions);
+});
+
+router.get('/live-sessions/:id', async (req, res) => {
+  const session = await prisma.liveSession.findUnique({
+    where: { id: req.params.id },
+    include: {
+      seller: { select: { id: true, name: true, storeName: true } },
+      products: {
+        include: { product: true },
+        orderBy: [{ isPinned: 'desc' }, { displayOrder: 'asc' }],
+      },
+    },
+  });
+
+  if (!session) {
+    throw new AppError('Live session not found', 404);
+  }
+
+  sendSuccess(res, session);
+});
+
+router.post('/live-sessions', validateBody(createLiveSessionSchema), async (req, res) => {
+  const { sellerId, title, description, thumbnailUrl, scheduledAt, productIds } = req.body;
+
+  const seller = await prisma.seller.findUnique({ where: { id: sellerId } });
+  if (!seller) {
+    throw new AppError('Seller not found', 404);
+  }
+
+  if (productIds.length > 0) {
+    const ownedCount = await prisma.product.count({
+      where: { id: { in: productIds }, sellerId },
+    });
+    if (ownedCount !== productIds.length) {
+      throw new AppError('One or more products do not exist or do not belong to this seller', 400);
+    }
+  }
+
+  const streamKey = `live_${crypto.randomBytes(8).toString('hex')}`;
+  const playbackUrl = `https://stream.toco-demo.local/hls/${streamKey}.m3u8`;
+
+  const session = await prisma.liveSession.create({
+    data: {
+      sellerId,
+      title,
+      description,
+      thumbnailUrl: thumbnailUrl ?? null,
+      scheduledAt: scheduledAt ?? null,
+      streamKey,
+      playbackUrl,
+      products: {
+        create: productIds.map((productId: string, index: number) => ({
+          productId,
+          displayOrder: index,
+          isPinned: index === 0,
+        })),
+      },
+    },
+    include: {
+      products: { include: { product: true } },
+    },
+  });
+
+  sendSuccess(res, session, 201);
+});
+
+router.patch('/live-sessions/:id', validateBody(updateLiveSessionSchema), async (req, res) => {
+  const session = await prisma.liveSession.update({
+    where: { id: req.params.id },
+    data: req.body,
+    include: {
+      products: { include: { product: true } },
+    },
+  });
+
+  sendSuccess(res, session);
+});
+
+router.patch('/live-sessions/:id/status', validateBody(updateLiveStatusSchema), async (req, res) => {
+  const { status } = req.body as { status: LiveStatus };
+  const existing = await prisma.liveSession.findUnique({ where: { id: req.params.id } });
+  if (!existing) {
+    throw new AppError('Live session not found', 404);
+  }
+
+  const now = new Date();
+  const session = await prisma.liveSession.update({
+    where: { id: req.params.id },
+    data: {
+      status,
+      ...(status === LiveStatus.LIVE && !existing.startedAt ? { startedAt: now } : {}),
+      ...(status === LiveStatus.ENDED ? { endedAt: now } : {}),
+    },
+  });
+
+  sendSuccess(res, session);
+});
+
+router.delete('/live-sessions/:id', async (req, res) => {
+  await prisma.liveSession.delete({ where: { id: req.params.id } });
+  sendSuccess(res, { deleted: true });
+});
+
+router.post(
+  '/live-sessions/:id/products',
+  validateBody(attachLiveProductSchema),
+  async (req, res) => {
+    const liveSession = await prisma.liveSession.findUnique({ where: { id: req.params.id } });
+    if (!liveSession) {
+      throw new AppError('Live session not found', 404);
+    }
+
+    const { productId, isPinned, displayOrder } = req.body;
+    const product = await prisma.product.findUnique({ where: { id: productId } });
+    if (!product || product.sellerId !== liveSession.sellerId) {
+      throw new AppError('Product not found for this seller', 404);
+    }
+
+    const link = await prisma.liveSessionProduct.upsert({
+      where: {
+        liveSessionId_productId: {
+          liveSessionId: liveSession.id,
+          productId,
+        },
+      },
+      update: { isPinned, displayOrder },
+      create: {
+        liveSessionId: liveSession.id,
+        productId,
+        isPinned,
+        displayOrder,
+      },
+      include: { product: true },
+    });
+
+    sendSuccess(res, link, 201);
+  }
+);
+
+router.patch(
+  '/live-sessions/:id/products/:productId',
+  validateBody(updateLiveProductSchema),
+  async (req, res) => {
+    const updated = await prisma.liveSessionProduct.update({
+      where: {
+        liveSessionId_productId: {
+          liveSessionId: req.params.id,
+          productId: req.params.productId,
+        },
+      },
+      data: req.body,
+      include: { product: true },
+    });
+
+    sendSuccess(res, updated);
+  }
+);
+
+router.delete('/live-sessions/:id/products/:productId', async (req, res) => {
+  await prisma.liveSessionProduct.delete({
+    where: {
+      liveSessionId_productId: {
+        liveSessionId: req.params.id,
+        productId: req.params.productId,
+      },
+    },
+  });
+
+  sendSuccess(res, { deleted: true });
+});
+
+// ==========================================
+// SHORT VIDEOS
+// ==========================================
+
+const createShortVideoSchema = z.object({
+  sellerId: z.string().min(1),
+  productId: z.string().min(1).optional().nullable(),
+  title: z.string().min(3).max(160),
+  caption: z.string().max(1000).optional().default(''),
+  videoUrl: z.string().url(),
+  thumbnailUrl: z.string().url().optional().nullable(),
+  durationSeconds: z.number().int().min(1).max(300).optional().default(30),
+  status: z.nativeEnum(VideoStatus).optional().default(VideoStatus.DRAFT),
+});
+
+const updateShortVideoSchema = createShortVideoSchema
+  .omit({ sellerId: true })
+  .partial()
+  .extend({
+    viewCount: z.number().int().min(0).optional(),
+    likeCount: z.number().int().min(0).optional(),
+  });
+
+router.get('/short-videos', async (req, res) => {
+  const sellerId = typeof req.query.sellerId === 'string' ? req.query.sellerId : undefined;
+  const productId = typeof req.query.productId === 'string' ? req.query.productId : undefined;
+  const statusParam = typeof req.query.status === 'string' ? req.query.status : undefined;
+  const status =
+    statusParam && Object.values(VideoStatus).includes(statusParam as VideoStatus)
+      ? (statusParam as VideoStatus)
+      : undefined;
+
+  const videos = await prisma.shortVideo.findMany({
+    where: {
+      ...(sellerId ? { sellerId } : {}),
+      ...(productId ? { productId } : {}),
+      ...(status ? { status } : {}),
+    },
+    include: {
+      product: { select: { id: true, title: true, price: true, imageUrl: true } },
+    },
+    orderBy: { createdAt: 'desc' },
+  });
+
+  sendSuccess(res, videos);
+});
+
+router.get('/short-videos/:id', async (req, res) => {
+  const video = await prisma.shortVideo.findUnique({
+    where: { id: req.params.id },
+    include: {
+      seller: { select: { id: true, name: true, storeName: true } },
+      product: true,
+    },
+  });
+
+  if (!video) {
+    throw new AppError('Short video not found', 404);
+  }
+
+  sendSuccess(res, video);
+});
+
+router.post('/short-videos', validateBody(createShortVideoSchema), async (req, res) => {
+  const { sellerId, productId } = req.body;
+
+  const seller = await prisma.seller.findUnique({ where: { id: sellerId } });
+  if (!seller) {
+    throw new AppError('Seller not found', 404);
+  }
+
+  if (productId) {
+    const product = await prisma.product.findUnique({ where: { id: productId } });
+    if (!product || product.sellerId !== sellerId) {
+      throw new AppError('Product not found for this seller', 404);
+    }
+  }
+
+  const video = await prisma.shortVideo.create({
+    data: req.body,
+    include: { product: true },
+  });
+
+  sendSuccess(res, video, 201);
+});
+
+router.patch('/short-videos/:id', validateBody(updateShortVideoSchema), async (req, res) => {
+  const existing = await prisma.shortVideo.findUnique({ where: { id: req.params.id } });
+  if (!existing) {
+    throw new AppError('Short video not found', 404);
+  }
+
+  if (req.body.productId) {
+    const product = await prisma.product.findUnique({ where: { id: req.body.productId } });
+    if (!product || product.sellerId !== existing.sellerId) {
+      throw new AppError('Product not found for this seller', 404);
+    }
+  }
+
+  const video = await prisma.shortVideo.update({
+    where: { id: req.params.id },
+    data: req.body,
+    include: { product: true },
+  });
+
+  sendSuccess(res, video);
+});
+
+router.post('/short-videos/:id/like', async (req, res) => {
+  const video = await prisma.shortVideo.update({
+    where: { id: req.params.id },
+    data: { likeCount: { increment: 1 } },
+  });
+  sendSuccess(res, video);
+});
+
+router.delete('/short-videos/:id', async (req, res) => {
+  await prisma.shortVideo.delete({ where: { id: req.params.id } });
+  sendSuccess(res, { deleted: true });
+});
+
+export const liveVideoRouter = router;
