@@ -7,6 +7,7 @@ import { aiSellerRouter } from './modules/ai-seller/ai.routes';
 import { catalogRouter } from './modules/catalog/catalog.routes';
 import { flashSaleRouter } from './modules/flash-sale/flashSale.routes';
 import { liveVideoRouter } from './modules/live-video/liveVideo.routes';
+import chatRouter from './routes/chat';
 
 export function createApp() {
   const app = express();
@@ -29,6 +30,7 @@ export function createApp() {
   app.use('/api', liveVideoRouter);
   app.use('/api', flashSaleRouter);
   app.use('/api', aiSellerRouter);
+  app.use('/api', chatRouter);
 
   app.use(notFoundHandler);
   app.use(errorHandler);

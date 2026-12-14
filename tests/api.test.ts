@@ -186,5 +186,8 @@ describe('3. AI Seller Assistant', () => {
     const firstLogId = logsRes.body.data[0].id;
     const delLogRes = await request(app).delete(`/api/ai/logs/${firstLogId}`);
     expect(delLogRes.status).toBe(200);
-  });
+
+    const delAgainRes = await request(app).delete(`/api/ai/logs/${firstLogId}`);
+    expect(delAgainRes.status).toBe(404);
+  }, 25000);
 });

@@ -11,9 +11,6 @@
     "db:seed": "tsx prisma/seed.ts",
     "test": "vitest run"
   },
-  "prisma": {
-    "seed": "tsx prisma/seed.ts"
-  },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/web-marketplace/backend-marketplace.git"
@@ -27,6 +24,7 @@
   },
   "homepage": "https://github.com/web-marketplace/backend-marketplace#readme",
   "dependencies": {
+    "@google/genai": "^3.9.0",
     "@prisma/client": "^6.19.3",
     "cors": "^2.8.6",
     "dotenv": "^18.0.10",

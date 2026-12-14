@@ -196,7 +196,12 @@ router.get('/ai/logs/:id', async (req, res) => {
 });
 
 router.delete('/ai/logs/:id', async (req, res) => {
-  await prisma.aiGenerationLog.delete({ where: { id: req.params.id } });
+  const deleted = await prisma.aiGenerationLog.deleteMany({
+    where: { id: req.params.id },
+  });
+  if (deleted.count === 0) {
+    throw new AppError('AI generation log not found', 404);
+  }
   sendSuccess(res, { deleted: true });
 });
 

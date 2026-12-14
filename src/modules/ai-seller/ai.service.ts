@@ -51,44 +51,69 @@ interface GeminiResponse {
   }>;
 }
 
+const FALLBACK_MODELS = [
+  'gemini-3.5-flash-lite',
+  'gemini-flash-lite-latest',
+  'gemini-flash-latest',
+  'gemini-3.8-flash',
+];
+
+function extractJsonText(rawText: string): string {
+  const trimmed = rawText.trim();
+  const fenced = trimmed.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
+  return fenced ? fenced[1].trim() : trimmed;
+}
+
 async function callGeminiJson<T>(prompt: string): Promise<T | null> {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey) {
     return null;
   }
 
-  const model = process.env.GEMINI_MODEL?.trim() || 'gemini-2.5-flash';
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
+  const primaryModel = process.env.GEMINI_MODEL?.trim() || 'gemini-3.5-flash-lite';
+  const candidates = Array.from(new Set([primaryModel, ...FALLBACK_MODELS]));
 
-  try {
-    const response = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: {
-          responseMimeType: 'application/json',
-          temperature: 0.4,
-        },
-      }),
-    });
+  for (const model of candidates) {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
+    try {
+      const response = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: prompt }] }],
+          generationConfig: {
+            responseMimeType: 'application/json',
+            temperature: 0.4,
+          },
+        }),
+      });
 
-    if (!response.ok) {
-      console.warn(`[AI Service] Gemini API returned ${response.status}, falling back to mock.`);
-      return null;
+      if (!response.ok) {
+        const errBody = await response.text().catch(() => '');
+        console.warn(
+          `[AI Service] Gemini API (${model}) returned ${response.status}: ${errBody.slice(0, 200)}`
+        );
+        // Retry next model on transient overload/rate-limit/not-found
+        if ([404, 429, 500, 502, 503, 504].includes(response.status)) {
+          continue;
+        }
+        return null;
+      }
+
+      const data = (await response.json()) as GeminiResponse;
+      const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text;
+      if (!rawText) {
+        continue;
+      }
+
+      return JSON.parse(extractJsonText(rawText)) as T;
+    } catch (err) {
+      console.warn(`[AI Service] Gemini call (${model}) failed:`, err);
     }
-
-    const data = (await response.json()) as GeminiResponse;
-    const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text;
-    if (!rawText) {
-      return null;
-    }
-
-    return JSON.parse(rawText) as T;
-  } catch (err) {
-    console.warn('[AI Service] Gemini call failed, falling back to mock:', err);
-    return null;
   }
+
+  console.warn('[AI Service] All Gemini candidate models unavailable, falling back to mock.');
+  return null;
 }
 
 export async function generateListingCopy(

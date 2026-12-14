@@ -3,8 +3,9 @@ generator client {
 }
 
 datasource db {
-  provider = "sqlite"
-  url      = env("DATABASE_URL")
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
 }
 
 model Seller {
@@ -190,4 +191,12 @@ model AiGenerationLog {
   product Product? @relation(fields: [productId], references: [id], onDelete: SetNull)
 
   @@index([sellerId, taskType])
+}
+
+model ChatLog {
+  id        String   @id @default(cuid())
+  prompt    String
+  response  String
+  model     String
+  createdAt DateTime @default(now())
 }
