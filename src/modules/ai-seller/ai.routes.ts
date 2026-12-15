@@ -5,9 +5,12 @@ import { prisma } from '../../lib/prisma';
 import { AppError, sendSuccess } from '../../lib/http';
 import { validateBody } from '../../middleware/validate';
 import {
+  CatalogProductSummary,
+  CompetitorCard,
   generateChatReply,
   generateListingCopy,
   generatePriceRecommendation,
+  generateSellerConsult,
 } from './ai.service';
 
 const router = Router();
@@ -38,6 +41,12 @@ const chatReplySchema = z.object({
   productId: z.string().min(1).optional(),
   buyerMessage: z.string().min(1).max(2000),
   tone: z.enum(['FRIENDLY', 'FORMAL', 'CONCISE']).optional().default('FRIENDLY'),
+});
+
+const consultSchema = z.object({
+  sellerId: z.string().min(1),
+  message: z.string().min(1).max(2000),
+  productId: z.string().min(1).optional(),
 });
 
 async function assertSellerAndOptionalProduct(sellerId: string, productId?: string) {
@@ -154,6 +163,117 @@ router.post('/ai/chat-reply', validateBody(chatReplySchema), async (req, res) =>
     provider,
     result: output,
   }, 201);
+});
+
+router.post('/ai/consult', validateBody(consultSchema), async (req, res) => {
+  const { sellerId, message, productId } = req.body;
+  const seller = await prisma.seller.findUnique({ where: { id: sellerId } });
+  if (!seller) {
+    throw new AppError('Seller not found', 404);
+  }
+
+  // Read ALL products across the entire marketplace catalog
+  const allProducts = await prisma.product.findMany({
+    include: { seller: true },
+    orderBy: { price: 'asc' },
+  });
+
+  const mapped: CatalogProductSummary[] = allProducts.map((p) => ({
+    id: p.id,
+    title: p.title,
+    category: p.category,
+    price: p.price,
+    stock: p.stock,
+    sellerId: p.sellerId,
+    storeName: p.seller.storeName,
+    sellerName: p.seller.name,
+  }));
+
+  const ownProducts = mapped.filter((p) => p.sellerId === sellerId);
+  const competitorProducts = mapped.filter((p) => p.sellerId !== sellerId);
+
+  const tokens = message
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((w: string) => w.length >= 3 && !['yang', 'dan', 'atau', 'dari', 'dengan', 'untuk', 'apa', 'aja', 'saja', 'jual', 'toko', 'lain', 'seller', 'harga', 'bandingkan', 'persaingan', 'kompetitor', 'produk', 'barang'].includes(w));
+
+  const focusProduct =
+    (productId ? ownProducts.find((p) => p.id === productId) : undefined) ||
+    ownProducts.find((p) =>
+      tokens.some((t: string) => p.title.toLowerCase().includes(t) || p.category.toLowerCase().includes(t))
+    );
+
+  const scoredCompetitors = competitorProducts
+    .map((comp) => {
+      let score = 0;
+      const hay = `${comp.title} ${comp.category} ${comp.storeName}`.toLowerCase();
+      for (const t of tokens) {
+        if (hay.includes(t)) score += 3;
+      }
+      if (focusProduct && comp.category.toLowerCase() === focusProduct.category.toLowerCase()) {
+        score += 2;
+      }
+      return { comp, score };
+    })
+    .sort((a, b) => b.score - a.score || a.comp.price - b.comp.price);
+
+  const hasSpecificMatch = scoredCompetitors.some((item) => item.score > 0);
+  const selectedCompetitors = (
+    hasSpecificMatch ? scoredCompetitors.filter((item) => item.score > 0) : scoredCompetitors
+  )
+    .slice(0, 6)
+    .map((item) => item.comp);
+
+  const matchedCompetitors: CompetitorCard[] = selectedCompetitors.map((comp) => {
+    const refOwn =
+      focusProduct ||
+      ownProducts.find((p) => p.category.toLowerCase() === comp.category.toLowerCase());
+    return {
+      id: comp.id,
+      title: comp.title,
+      category: comp.category,
+      price: comp.price,
+      stock: comp.stock,
+      storeName: comp.storeName,
+      sellerName: comp.sellerName,
+      ...(refOwn
+        ? {
+            compareToTitle: refOwn.title,
+            compareToPrice: refOwn.price,
+            priceDiff: comp.price - refOwn.price,
+          }
+        : {}),
+    };
+  });
+
+  const { provider, output } = await generateSellerConsult({
+    sellerStoreName: seller.storeName,
+    message,
+    ownProducts,
+    competitorProducts,
+    matchedCompetitors,
+  });
+
+  const log = await prisma.aiGenerationLog.create({
+    data: {
+      sellerId,
+      productId: focusProduct?.id ?? null,
+      taskType: AiTaskType.CHAT_REPLY,
+      provider,
+      promptInput: JSON.stringify({ message, productId }),
+      resultOutput: JSON.stringify(output),
+    },
+  });
+
+  sendSuccess(
+    res,
+    {
+      logId: log.id,
+      provider,
+      result: output,
+    },
+    201
+  );
 });
 
 router.get('/ai/logs', async (req, res) => {

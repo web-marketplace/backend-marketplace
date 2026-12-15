@@ -1,0 +1,59 @@
+# Task Log — Backend Marketplace (`backend-marketplace`)
+
+Catatan pekerjaan harian yang telah dikerjakan setelah prompt / perubahan kode.
+
+---
+
+## 2026-12-14
+
+### 1. Initial Commit & Pembuatan Backend API (`Yuuhao /` & `Fachri Alfarizky` / Fachri)
+- **Commit:**
+  - `532fe41` — `Initial commit`
+  - `9c4388c` — `Backend API`
+- **File terkait:** `package.json`, `tsconfig.json`, `prisma/schema.prisma`, `prisma/seed.ts`, `src/app.ts`, `src/server.ts`, `src/docs/openapi.ts`, `src/lib/http.ts`, `src/lib/prisma.ts`, `src/middleware/errorHandler.ts`, `src/middleware/validate.ts`, `src/modules/catalog/catalog.routes.ts`, `src/modules/flash-sale/flashSale.routes.ts`, `src/modules/live-video/liveVideo.routes.ts`, `src/modules/ai-seller/ai.routes.ts`, `src/modules/ai-seller/ai.service.ts`, `tests/api.test.ts`
+- **Ringkasan:**
+  - Inisialisasi repo `backend-marketplace` dan membangun API backend lengkap dengan Express, TypeScript, Prisma, Zod, OpenAPI/Swagger (`/api-docs`), serta unit/integration test Vitest.
+  - Menyediakan endpoint CRUD untuk Catalog (Sellers & Products), Live Sessions & Short Videos, Flash Sales & Claim, serta AI Seller Assistant.
+
+### 2. Update AI Consultation, Konfigurasi Supabase & Fixes (`Fachri Alfarizky` / Fachri)
+- **Commit:** `321b377` — `Update AI consultation, Supabase config, and fixes`
+- **File terkait:** `.env.example`, `package.json`, `prisma.config.ts`, `prisma/schema.prisma`, `src/app.ts`, `src/routes/chat.ts`, `src/modules/ai-seller/ai.routes.ts`, `src/modules/ai-seller/ai.service.ts`, `tests/api.test.ts`
+- **Ringkasan:**
+  - Menambahkan konfigurasi database Supabase (`prisma.config.ts`, update `schema.prisma` & `.env.example`).
+  - Menambahkan route `src/routes/chat.ts` dan mendaftarkannya di `src/app.ts`.
+  - Memperbaiki layanan AI (`ai.service.ts`) termasuk fallback model Gemini serta pembaruan `ai.routes.ts` dan `tests/api.test.ts`.
+
+### 3. Penyediaan API Key Gemini (`Sam`)
+- **Ringkasan:**
+  - Membuat dan menyediakan **API Key Gemini** (`GEMINI_API_KEY`) agar layanan AI Seller Assistant pada backend dapat terhubung ke Google Gemini API secara live.
+
+---
+
+## 2026-12-15
+
+### 1. Investigasi Error `404` pada `DELETE /api/ai/logs/:id`
+- **File terkait:** `src/modules/ai-seller/ai.routes.ts`
+- **Ringkasan:**
+  - Memverifikasi endpoint `DELETE /api/ai/logs/:id` berjalan normal dan mengembalikan HTTP `404` (`{"success":false,"error":{"message":"AI generation log not found"}}`) ketika ID log sudah tidak ada di database (terhapus sebelumnya / klik ganda dari frontend).
+
+### 2. Penambahan Data Seller & Produk Kompetitor Marketplace
+- **File diubah:** `prisma/seed.ts`
+- **Ringkasan:**
+  - Menambahkan 3 seller kompetitor beserta 9 produk pembanding menggunakan `upsert` agar aman dijalankan berulang:
+    - **Kopi Kenangan Senja - BSD** (`seller-comp-1`): `Kopi Susu Gula Aren Premium`, `Americano Iced Double`, `Matcha Latte Uji`.
+    - **Roastery Serpong - Cisauk** (`seller-comp-2`): `Es Kopi Susu Gula Aren Roast Harian`, `Butter Croissant French Butter`, `Paket WFC Hemat (Americano + Croissant)`.
+    - **Bakery & Brew Hub** (`seller-comp-3`): `Kopi Susu Aren Ekonomis`, `Classic Butter Croissant`, `Paket Nongkrong Berdua Hemat`.
+  - Menjalankan `npm run db:seed` untuk mengisi database.
+
+### 3. Endpoint Konsultasi AI Full-Katalog (`POST /api/ai/consult`)
+- **File diubah:**
+  - `src/modules/ai-seller/ai.service.ts`
+  - `src/modules/ai-seller/ai.routes.ts`
+- **Ringkasan:**
+  - Menambahkan fungsi `generateSellerConsult` pada `ai.service.ts` dan endpoint `POST /api/ai/consult` pada `ai.routes.ts`.
+  - Endpoint membaca **seluruh produk dari semua seller** (`prisma.product.findMany({ include: { seller: true } })`), memisahkan produk toko sendiri dan produk kompetitor, lalu mengirimkan ringkasan katalog lengkap ke Gemini (dengan fallback deterministik jika Gemini tidak tersedia).
+  - Mengembalikan jawaban analisis (`answer`), daftar kartu perbandingan produk kompetitor (`cards` berisi toko, harga, stok, dan selisih harga vs produk kita), serta 3 saran pertanyaan lanjutan (`followUpSuggestions`).
+- **Verifikasi:**
+  - `npx tsc --noEmit` lolos tanpa error.
+  - Pengujian `POST /api/ai/consult` via `tsx` + `supertest` mengembalikan status `201` dengan `provider: "GEMINI"`, kartu kompetitor, dan saran lanjutan.
+  - `npm test` (`vitest run`): `GET /health` dan `3. AI Seller Assistant` lolos; 3 test CRUD lainnya terkena timeout default `5000ms` karena latensi koneksi database remote.

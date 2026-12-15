@@ -256,3 +256,145 @@ Balas HANYA dalam JSON dengan struktur:
     },
   };
 }
+
+export interface CatalogProductSummary {
+  id: string;
+  title: string;
+  category: string;
+  price: number;
+  stock: number;
+  sellerId: string;
+  storeName: string;
+  sellerName: string;
+}
+
+export interface CompetitorCard {
+  id: string;
+  title: string;
+  category: string;
+  price: number;
+  stock: number;
+  storeName: string;
+  sellerName: string;
+  compareToTitle?: string;
+  compareToPrice?: number;
+  priceDiff?: number;
+}
+
+export interface SellerConsultInput {
+  sellerStoreName: string;
+  message: string;
+  ownProducts: CatalogProductSummary[];
+  competitorProducts: CatalogProductSummary[];
+  matchedCompetitors: CompetitorCard[];
+}
+
+export interface SellerConsultOutput {
+  answer: string;
+  cards: CompetitorCard[];
+  followUpSuggestions: string[];
+}
+
+export async function generateSellerConsult(
+  input: SellerConsultInput
+): Promise<{ provider: AiProvider; output: SellerConsultOutput }> {
+  const ownCatalogText = input.ownProducts
+    .map((p) => `- [${p.category}] ${p.title}: Rp${p.price.toLocaleString('id-ID')} (stok ${p.stock})`)
+    .join('\n');
+
+  const compCatalogText = input.competitorProducts
+    .map(
+      (p) =>
+        `- [${p.storeName}] [${p.category}] ${p.title}: Rp${p.price.toLocaleString('id-ID')} (stok ${p.stock})`
+    )
+    .join('\n');
+
+  const prompt = `Kamu adalah Konsultan Bisnis & Persaingan AI untuk seller "${input.sellerStoreName}" di marketplace tocoffee (Indonesia, mata uang IDR).
+Kamu memiliki akses ke SELURUH katalog marketplace (produk seller sendiri dan semua seller kompetitor).
+
+Katalog Toko Saya (${input.sellerStoreName}):
+${ownCatalogText || '(Belum ada produk)'}
+
+Katalog Seller Kompetitor di Marketplace:
+${compCatalogText || '(Belum ada produk kompetitor)'}
+
+Pertanyaan Seller:
+"${input.message}"
+
+Tugasmu:
+1. Jawab pertanyaan seller secara spesifik berdasarkan data katalog di atas (sebutkan nama toko kompetitor, nama produk, harga, stok, atau perbandingan harga yang akurat).
+2. Jika seller bertanya soal perbandingan, persaingan, siapa saja yang jual, copywriting, atau strategi harga, berikan insight yang praktis dan ringkas dalam Bahasa Indonesia.
+3. Berikan 3 saran pertanyaan lanjutan yang relevan.
+
+Balas HANYA dalam JSON dengan struktur:
+{
+  "answer": "string",
+  "followUpSuggestions": ["string", "string", "string"]
+}`;
+
+  const geminiResult = await callGeminiJson<{
+    answer: string;
+    followUpSuggestions?: string[];
+  }>(prompt);
+
+  if (geminiResult?.answer) {
+    return {
+      provider: AiProvider.GEMINI,
+      output: {
+        answer: geminiResult.answer,
+        cards: input.matchedCompetitors,
+        followUpSuggestions:
+          geminiResult.followUpSuggestions && geminiResult.followUpSuggestions.length > 0
+            ? geminiResult.followUpSuggestions.slice(0, 3)
+            : [
+                'Bandingkan harga produk termurah di kompetitor',
+                'Produk apa yang paling banyak dijual kompetitor?',
+                'Rekomendasi strategi promo agar lebih unggul',
+              ],
+      },
+    };
+  }
+
+  // Deterministic full-catalog fallback
+  const lower = input.message.toLowerCase();
+  const lines: string[] = [];
+
+  if (input.matchedCompetitors.length > 0) {
+    const stores = Array.from(new Set(input.matchedCompetitors.map((c) => c.storeName)));
+    lines.push(
+      `Berdasarkan seluruh katalog marketplace, ditemukan ${input.matchedCompetitors.length} produk kompetitor yang relevan dari ${stores.length} toko (${stores.join(', ')}):`
+    );
+    for (const c of input.matchedCompetitors.slice(0, 4)) {
+      const diffText =
+        c.priceDiff !== undefined && c.compareToTitle
+          ? c.priceDiff < 0
+            ? ` (Rp${Math.abs(c.priceDiff).toLocaleString('id-ID')} lebih murah dari ${c.compareToTitle} milikmu)`
+            : c.priceDiff > 0
+              ? ` (Rp${c.priceDiff.toLocaleString('id-ID')} lebih mahal dari ${c.compareToTitle} milikmu)`
+              : ` (sama dengan harga ${c.compareToTitle} milikmu)`
+          : '';
+      lines.push(`• ${c.storeName} — ${c.title}: Rp${c.price.toLocaleString('id-ID')} (stok ${c.stock})${diffText}`);
+    }
+  } else if (lower.includes('katalog') || lower.includes('semua')) {
+    lines.push(
+      `Total katalog marketplace saat ini berisi ${input.ownProducts.length} produk milik ${input.sellerStoreName} dan ${input.competitorProducts.length} produk dari seller kompetitor.`
+    );
+  } else {
+    lines.push(
+      `Saya sudah membaca seluruh katalog (${input.ownProducts.length} produk milikmu & ${input.competitorProducts.length} produk kompetitor).`
+    );
+  }
+
+  return {
+    provider: AiProvider.MOCK,
+    output: {
+      answer: lines.join('\n'),
+      cards: input.matchedCompetitors,
+      followUpSuggestions: [
+        'Siapa saja yang jual Kopi Susu Gula Aren?',
+        'Bandingkan harga Butter Croissant dengan kompetitor',
+        'Rekomendasi harga Paket WFC agar lebih kompetitif',
+      ],
+    },
+  };
+}

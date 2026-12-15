@@ -88,6 +88,140 @@ async function main() {
     });
   }
 
+  // Seed Competitor Sellers & Products in Marketplace
+  const competitors = [
+    {
+      id: 'seller-comp-1',
+      name: 'Raka Pratama',
+      storeName: 'Kopi Kenangan Senja - BSD',
+      email: 'senja@kompetitor-toco.id',
+      products: [
+        {
+          id: 'comp-01',
+          title: 'Kopi Susu Gula Aren Premium',
+          description: 'Espresso arabika dengan gula aren murni dan susu UHT.',
+          price: 19000,
+          stock: 140,
+          category: 'Signature Coffee',
+        },
+        {
+          id: 'comp-02',
+          title: 'Americano Iced Double',
+          description: 'Americano dingin 100% arabika.',
+          price: 16000,
+          stock: 90,
+          category: 'Signature Coffee',
+        },
+        {
+          id: 'comp-03',
+          title: 'Matcha Latte Uji',
+          description: 'Matcha Jepang dengan susu creamy.',
+          price: 22000,
+          stock: 65,
+          category: 'Non-Coffee',
+        },
+      ],
+    },
+    {
+      id: 'seller-comp-2',
+      name: 'Dina Wijaya',
+      storeName: 'Roastery Serpong - Cisauk',
+      email: 'roastery@kompetitor-toco.id',
+      products: [
+        {
+          id: 'comp-04',
+          title: 'Es Kopi Susu Gula Aren Roast Harian',
+          description: 'Kopi susu gula aren roast harian.',
+          price: 23000,
+          stock: 55,
+          category: 'Signature Coffee',
+        },
+        {
+          id: 'comp-05',
+          title: 'Butter Croissant French Butter',
+          description: 'Croissant renyah dengan mentega impor.',
+          price: 15000,
+          stock: 40,
+          category: 'Snack',
+        },
+        {
+          id: 'comp-06',
+          title: 'Paket WFC Hemat (Americano + Croissant)',
+          description: 'Paket hemat teman kerja.',
+          price: 29000,
+          stock: 45,
+          category: 'Paket Bundle',
+        },
+      ],
+    },
+    {
+      id: 'seller-comp-3',
+      name: 'Budi Santoso',
+      storeName: 'Bakery & Brew Hub',
+      email: 'brew@kompetitor-toco.id',
+      products: [
+        {
+          id: 'comp-07',
+          title: 'Kopi Susu Aren Ekonomis',
+          description: 'Kopi susu gula aren harga terjangkau untuk komuter.',
+          price: 17500,
+          stock: 200,
+          category: 'Signature Coffee',
+        },
+        {
+          id: 'comp-08',
+          title: 'Classic Butter Croissant',
+          description: 'Croissant panggang fresh tiap jam.',
+          price: 12500,
+          stock: 110,
+          category: 'Snack',
+        },
+        {
+          id: 'comp-09',
+          title: 'Paket Nongkrong Berdua Hemat',
+          description: '2 kopi pilihan + 1 snack.',
+          price: 48000,
+          stock: 30,
+          category: 'Paket Bundle',
+        },
+      ],
+    },
+  ];
+
+  for (const comp of competitors) {
+    const compSeller = await prisma.seller.upsert({
+      where: { email: comp.email },
+      update: {
+        name: comp.name,
+        storeName: comp.storeName,
+      },
+      create: {
+        id: comp.id,
+        name: comp.name,
+        storeName: comp.storeName,
+        email: comp.email,
+      },
+    });
+
+    for (const prod of comp.products) {
+      await prisma.product.upsert({
+        where: { id: prod.id },
+        update: {
+          sellerId: compSeller.id,
+          title: prod.title,
+          description: prod.description,
+          price: prod.price,
+          stock: prod.stock,
+          category: prod.category,
+        },
+        create: {
+          ...prod,
+          sellerId: compSeller.id,
+        },
+      });
+    }
+  }
+
   // Seed 1 active Flash Sale campaign
   const now = new Date();
   const endAt = new Date(now.getTime() + 4 * 60 * 60 * 1000);
