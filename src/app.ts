@@ -1,3 +1,4 @@
+import path from 'node:path';
 import cors from 'cors';
 import express from 'express';
 import swaggerUi from 'swagger-ui-express';
@@ -24,6 +25,7 @@ export function createApp() {
     });
   });
 
+  app.use('/uploads', express.static(path.resolve(process.cwd(), 'uploads')));
   app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(openApiSpec));
 
   app.use('/api', catalogRouter);

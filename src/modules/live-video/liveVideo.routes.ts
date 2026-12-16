@@ -1,9 +1,11 @@
 import crypto from 'node:crypto';
 import { Router } from 'express';
+import multer from 'multer';
 import { LiveStatus, VideoStatus } from '@prisma/client';
 import { z } from 'zod';
 import { prisma } from '../../lib/prisma';
 import { AppError, sendSuccess } from '../../lib/http';
+import { uploadShortVideoBuffer } from '../../lib/storage';
 import { validateBody } from '../../middleware/validate';
 
 const router = Router();
@@ -241,6 +243,78 @@ router.delete('/live-sessions/:id/products/:productId', async (req, res) => {
 // ==========================================
 // SHORT VIDEOS
 // ==========================================
+
+const uploadVideoMiddleware = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 50 * 1024 * 1024 }, // 50 MB max
+  fileFilter: (_req, file, cb) => {
+    if (file.mimetype.startsWith('video/')) {
+      cb(null, true);
+    } else {
+      cb(new AppError('Only video files (mp4, webm, mov) are allowed', 400));
+    }
+  },
+});
+
+const uploadShortVideoFieldsSchema = z.object({
+  sellerId: z.string().min(1),
+  productId: z.string().min(1).optional().nullable(),
+  title: z.string().min(3).max(160),
+  caption: z.string().max(1000).optional().default(''),
+  durationSeconds: z.coerce.number().int().min(1).max(300).optional().default(30),
+  status: z.nativeEnum(VideoStatus).optional().default(VideoStatus.PUBLISHED),
+});
+
+router.post(
+  '/short-videos/upload',
+  uploadVideoMiddleware.single('video'),
+  async (req, res) => {
+    if (!req.file) {
+      throw new AppError('Video file (field: video) is required', 400);
+    }
+
+    const parsed = uploadShortVideoFieldsSchema.parse({
+      ...req.body,
+      productId: req.body.productId ? req.body.productId : null,
+    });
+
+    const seller = await prisma.seller.findUnique({ where: { id: parsed.sellerId } });
+    if (!seller) {
+      throw new AppError('Seller not found', 404);
+    }
+
+    if (parsed.productId) {
+      const product = await prisma.product.findUnique({ where: { id: parsed.productId } });
+      if (!product || product.sellerId !== parsed.sellerId) {
+        throw new AppError('Product not found for this seller', 404);
+      }
+    }
+
+    const requestOrigin = `${req.protocol}://${req.get('host') || 'localhost:3000'}`;
+    const uploaded = await uploadShortVideoBuffer({
+      buffer: req.file.buffer,
+      originalName: req.file.originalname,
+      mimeType: req.file.mimetype,
+      sellerId: parsed.sellerId,
+      requestOrigin,
+    });
+
+    const video = await prisma.shortVideo.create({
+      data: {
+        sellerId: parsed.sellerId,
+        productId: parsed.productId ?? null,
+        title: parsed.title,
+        caption: parsed.caption,
+        videoUrl: uploaded.publicUrl,
+        durationSeconds: parsed.durationSeconds,
+        status: parsed.status,
+      },
+      include: { product: true },
+    });
+
+    sendSuccess(res, { ...video, storage: uploaded.storage }, 201);
+  }
+);
 
 const createShortVideoSchema = z.object({
   sellerId: z.string().min(1),

@@ -57,3 +57,21 @@ Catatan pekerjaan harian yang telah dikerjakan setelah prompt / perubahan kode.
   - `npx tsc --noEmit` lolos tanpa error.
   - Pengujian `POST /api/ai/consult` via `tsx` + `supertest` mengembalikan status `201` dengan `provider: "GEMINI"`, kartu kompetitor, dan saran lanjutan.
   - `npm test` (`vitest run`): `GET /health` dan `3. AI Seller Assistant` lolos; 3 test CRUD lainnya terkena timeout default `5000ms` karena latensi koneksi database remote.
+
+---
+
+## 2026-12-16
+
+### 1. Endpoint Upload Video Shorts & Integrasi Supabase Storage
+- **File ditambahkan / diubah:**
+  - `package.json`, `package-lock.json` (menambahkan `multer` dan `@types/multer`)
+  - `src/lib/storage.ts`
+  - `src/app.ts`
+  - `src/modules/live-video/liveVideo.routes.ts`
+  - `.env`, `.env.example`, `.gitignore`
+- **Ringkasan:**
+  - Menambahkan endpoint `POST /api/short-videos/upload` (`multipart/form-data`, field `video`, batas 50 MB, filter mimetype `video/*`) untuk mengunggah file video `.mp4`, `.webm`, atau `.mov`.
+  - Mengimplementasikan `uploadShortVideoBuffer` di `src/lib/storage.ts` untuk mengunggah video ke **Supabase Storage** (bucket `short-videos`), dengan fallback otomatis ke folder lokal `uploads/short-videos/` (disajikan statis lewat `/uploads` di `src/app.ts`) apabila `SUPABASE_SERVICE_ROLE_KEY` belum dikonfigurasi.
+- **Verifikasi:**
+  - `npm.cmd run build` (`tsc`) lulus tanpa error.
+  - `npm.cmd test` (`vitest run`) lulus **5/5 test passed** (`Health Check`, `Live Sessions CRUD`, `Short Videos CRUD`, `Flash Sale CRUD + claim`, `AI Seller Assistant + logs`).
