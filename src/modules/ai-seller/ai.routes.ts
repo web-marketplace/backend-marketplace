@@ -192,6 +192,10 @@ router.post('/ai/consult', validateBody(consultSchema), async (req, res) => {
   const ownProducts = mapped.filter((p) => p.sellerId === sellerId);
   const competitorProducts = mapped.filter((p) => p.sellerId !== sellerId);
 
+  const includeComparison = /(banding|perbandingan|kompetitor|pesaing|persaingan|seller lain|toko lain|siapa aja|siapa saja|yang jual|harga pasar|lebih murah|lebih mahal)/i.test(
+    message
+  );
+
   const tokens = message
     .toLowerCase()
     .split(/[^a-z0-9]+/)
@@ -224,31 +228,34 @@ router.post('/ai/consult', validateBody(consultSchema), async (req, res) => {
     .slice(0, 6)
     .map((item) => item.comp);
 
-  const matchedCompetitors: CompetitorCard[] = selectedCompetitors.map((comp) => {
-    const refOwn =
-      focusProduct ||
-      ownProducts.find((p) => p.category.toLowerCase() === comp.category.toLowerCase());
-    return {
-      id: comp.id,
-      title: comp.title,
-      category: comp.category,
-      price: comp.price,
-      stock: comp.stock,
-      storeName: comp.storeName,
-      sellerName: comp.sellerName,
-      ...(refOwn
-        ? {
-            compareToTitle: refOwn.title,
-            compareToPrice: refOwn.price,
-            priceDiff: comp.price - refOwn.price,
-          }
-        : {}),
-    };
-  });
+  const matchedCompetitors: CompetitorCard[] = includeComparison
+    ? selectedCompetitors.map((comp) => {
+        const refOwn =
+          focusProduct ||
+          ownProducts.find((p) => p.category.toLowerCase() === comp.category.toLowerCase());
+        return {
+          id: comp.id,
+          title: comp.title,
+          category: comp.category,
+          price: comp.price,
+          stock: comp.stock,
+          storeName: comp.storeName,
+          sellerName: comp.sellerName,
+          ...(refOwn
+            ? {
+                compareToTitle: refOwn.title,
+                compareToPrice: refOwn.price,
+                priceDiff: comp.price - refOwn.price,
+              }
+            : {}),
+        };
+      })
+    : [];
 
   const { provider, output } = await generateSellerConsult({
     sellerStoreName: seller.storeName,
     message,
+    includeComparison,
     ownProducts,
     competitorProducts,
     matchedCompetitors,

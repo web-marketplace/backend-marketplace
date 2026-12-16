@@ -62,7 +62,17 @@ Catatan pekerjaan harian yang telah dikerjakan setelah prompt / perubahan kode.
 
 ## 2026-12-16
 
-### 1. Endpoint Upload Video Shorts & Integrasi Supabase Storage
+### 1. Filter Perbandingan Kompetitor pada AI Konsultan (`POST /api/ai/consult`)
+- **File diubah:**
+  - `src/modules/ai-seller/ai.routes.ts`
+  - `src/modules/ai-seller/ai.service.ts`
+- **Ringkasan:**
+  - Menambahkan deteksi `includeComparison` pada pertanyaan seller sehingga kartu perbandingan (`cards`) dan konteks katalog kompetitor hanya dimunculkan ketika seller memintanya (misal kata kunci perbandingan, kompetitor, toko/seller lain, siapa saja yang jual, harga pasar).
+  - Memperbarui prompt Gemini dan fallback deterministik agar tidak memunculkan perbandingan kompetitor saat tidak diminta.
+- **Verifikasi:**
+  - `npx tsc --noEmit` lolos tanpa error.
+
+### 2. Endpoint Upload Video Shorts & Integrasi Supabase Storage
 - **File ditambahkan / diubah:**
   - `package.json`, `package-lock.json` (menambahkan `multer` dan `@types/multer`)
   - `src/lib/storage.ts`
