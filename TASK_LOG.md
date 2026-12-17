@@ -85,3 +85,30 @@ Catatan pekerjaan harian yang telah dikerjakan setelah prompt / perubahan kode.
 - **Verifikasi:**
   - `npm.cmd run build` (`tsc`) lulus tanpa error.
   - `npm.cmd test` (`vitest run`) lulus **5/5 test passed** (`Health Check`, `Live Sessions CRUD`, `Short Videos CRUD`, `Flash Sale CRUD + claim`, `AI Seller Assistant + logs`).
+
+---
+
+## 2026-12-17 (`Fachri`)
+
+### 1. Kotak Saran / Feedback User & Sistem Akun Terpisah (`Admin` & `User`)
+- **File ditambahkan / diubah:**
+  - `prisma/schema.prisma` (model `Admin`, `User`, `Feedback`, dan enum `FeedbackStatus`)
+  - `prisma/create-admin.ts` & `package.json` (script `npm run admin:create`)
+  - `src/lib/auth.ts` (`scrypt` password hashing & HMAC Bearer token)
+  - `src/modules/auth/auth.routes.ts` (`POST /api/auth/admin/login`, `GET /api/auth/admin/me`, `POST /api/auth/user/register`, `POST /api/auth/user/login`)
+  - `src/modules/feedback/feedback.routes.ts` (`POST /api/feedback`, `GET /api/feedback/status/:id`, serta `GET/PATCH/DELETE /api/feedback` khusus Admin)
+  - `src/app.ts`, `.env`, `.env.example`, `tests/api.test.ts`
+- **Ringkasan:**
+  - Membuat tabel terpisah di Supabase (schema `marketplace`) untuk akun `Admin` dan `User` biasa.
+  - Mendaftarkan 3 akun Admin secara manual (`fachriadmin@toco.id`, `fadhliadmin@toco.id`, `samudraadmin@toco.id`) via `npm run admin:create`.
+  - Menyediakan endpoint `POST /api/feedback` untuk user mengirim saran, `GET /api/feedback/status/:id` untuk melacak status saran (`NEW`, `REVIEWED`, `RESOLVED`), serta membatasi pembacaan/pengelolaan daftar saran hanya untuk Admin terautentikasi.
+
+### 2. Fitur Follow Toko/Seller & TikTok-style Live Selling Room
+- **File diubah:**
+  - `prisma/schema.prisma` (menambah `followerCount` pada `Seller`, tabel `SellerFollow`, `likeCount` pada `LiveSession`, dan tabel `LiveComment`)
+  - `src/modules/catalog/catalog.routes.ts` (`GET /api/sellers/:id/follow-status`, `POST/DELETE /api/sellers/:id/follow`)
+  - `src/modules/live-video/liveVideo.routes.ts` (`POST /api/live-sessions/:id/like`, `GET/POST /api/live-sessions/:id/comments`, `PATCH /api/live-sessions/:id/products/:productId`)
+  - `tests/api.test.ts`
+- **Verifikasi:**
+  - `npm.cmd run build` (`tsc`) lulus tanpa error.
+  - `npm.cmd test` (`vitest run`) lulus **6/6 test passed** (termasuk auth Admin/User, feedback status, follow/unfollow seller, like live, dan komentar live).
