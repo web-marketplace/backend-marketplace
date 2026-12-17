@@ -112,3 +112,15 @@ Catatan pekerjaan harian yang telah dikerjakan setelah prompt / perubahan kode.
 - **Verifikasi:**
   - `npm.cmd run build` (`tsc`) lulus tanpa error.
   - `npm.cmd test` (`vitest run`) lulus **6/6 test passed** (termasuk auth Admin/User, feedback status, follow/unfollow seller, like live, dan komentar live).
+
+### 3. Persiapan & Deployment ke Vercel + Perbaikan CORS Production
+- **File ditambahkan / diubah:**
+  - `api/index.ts` *(baru)* — entrypoint serverless Vercel untuk Express (`createApp()`)
+  - `vercel.json` *(baru)* — rewrite seluruh route `/(.*)` ke `/api`
+  - `src/app.ts` — perbaikan parsing `CORS_ORIGIN` (strip tanda kutip/trailing slash, izinkan `*.vercel.app`, `localhost`, dan header `x-admin-key` serta `OPTIONS` preflight)
+- **Commit:**
+  - `ddeca2f` — `Add Vercel serverless entrypoint and config`
+  - `d045c29` — `Fix CORS origin matching for Vercel deployments`
+- **Verifikasi:**
+  - `npm.cmd run build` (`tsc`) lulus tanpa error.
+  - Endpoint live `https://backend-marketplace-theta.vercel.app/health` & `https://backend-marketplace-theta.vercel.app/api/sellers` (`GET` `200`, `OPTIONS` `204`) terverifikasi mengembalikan header `Access-Control-Allow-Origin: https://frontend-marketplace-lac.vercel.app`.
