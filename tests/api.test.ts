@@ -1,6 +1,7 @@
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app';
+import { hashPassword } from '../src/lib/auth';
 import { prisma } from '../src/lib/prisma';
 
 const app = createApp();
@@ -190,4 +191,91 @@ describe('3. AI Seller Assistant', () => {
     const delAgainRes = await request(app).delete(`/api/ai/logs/${firstLogId}`);
     expect(delAgainRes.status).toBe(404);
   }, 25000);
+});
+
+describe('4. User Feedback & Admin/User Auth', () => {
+  const testAdminEmail = 'admin-test@toco.id';
+  const testUserEmail = 'user-test@toco.id';
+
+  afterAll(async () => {
+    await prisma.feedback.deleteMany({ where: { senderName: 'Pembeli Test' } });
+    await prisma.admin.deleteMany({ where: { email: testAdminEmail } });
+    await prisma.user.deleteMany({ where: { email: testUserEmail } });
+  });
+
+  it('registers/logs in regular user, logs in admin, and restricts feedback viewing to admin', async () => {
+    await prisma.admin.deleteMany({ where: { email: testAdminEmail } });
+    await prisma.user.deleteMany({ where: { email: testUserEmail } });
+
+    // Create manual admin in DB
+    await prisma.admin.create({
+      data: {
+        name: 'Admin Test',
+        email: testAdminEmail,
+        passwordHash: hashPassword('admin12345'),
+      },
+    });
+
+    // Regular user registers in User table
+    const regUserRes = await request(app).post('/api/auth/user/register').send({
+      name: 'User Biasa',
+      email: testUserEmail,
+      password: 'user12345',
+    });
+    expect(regUserRes.status).toBe(201);
+    const userId = regUserRes.body.data.user.id;
+    const userToken = regUserRes.body.data.token;
+
+    // Regular user submits feedback
+    const submitRes = await request(app).post('/api/feedback').send({
+      userId,
+      senderName: 'Pembeli Test',
+      category: 'Saran Fitur',
+      rating: 5,
+      message: 'Tolong tambahkan filter ongkir termurah ya min.',
+    });
+    expect(submitRes.status).toBe(201);
+    expect(submitRes.body.data.submitted).toBe(true);
+    const feedbackId = submitRes.body.data.id;
+
+    // Regular user token or unauthenticated request CANNOT view feedback
+    const unauthRes = await request(app).get('/api/feedback');
+    expect(unauthRes.status).toBe(401);
+    const userGetRes = await request(app)
+      .get('/api/feedback')
+      .set('Authorization', `Bearer ${userToken}`);
+    expect(userGetRes.status).toBe(401);
+
+    // Admin logs in via /api/auth/admin/login
+    const adminLoginRes = await request(app).post('/api/auth/admin/login').send({
+      email: testAdminEmail,
+      password: 'admin12345',
+    });
+    expect(adminLoginRes.status).toBe(200);
+    const adminToken = adminLoginRes.body.data.token;
+
+    // Admin can view, update status, and delete
+    const listRes = await request(app)
+      .get('/api/feedback')
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(listRes.status).toBe(200);
+    expect(listRes.body.data.some((f: { id: string }) => f.id === feedbackId)).toBe(true);
+
+    const patchRes = await request(app)
+      .patch(`/api/feedback/${feedbackId}`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ status: 'REVIEWED' });
+    expect(patchRes.status).toBe(200);
+    expect(patchRes.body.data.status).toBe('REVIEWED');
+
+    // User can check status of their own feedback by tracking ID
+    const statusRes = await request(app).get(`/api/feedback/status/${feedbackId}`);
+    expect(statusRes.status).toBe(200);
+    expect(statusRes.body.data.status).toBe('REVIEWED');
+
+    const delRes = await request(app)
+      .delete(`/api/feedback/${feedbackId}`)
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(delRes.status).toBe(200);
+  });
 });
