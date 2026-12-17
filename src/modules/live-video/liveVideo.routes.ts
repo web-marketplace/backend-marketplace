@@ -60,6 +60,7 @@ router.get('/live-sessions', async (req, res) => {
       ...(status ? { status } : {}),
     },
     include: {
+      seller: { select: { id: true, name: true, storeName: true, followerCount: true } },
       products: {
         include: { product: true },
         orderBy: [{ isPinned: 'desc' }, { displayOrder: 'asc' }],
@@ -75,7 +76,7 @@ router.get('/live-sessions/:id', async (req, res) => {
   const session = await prisma.liveSession.findUnique({
     where: { id: req.params.id },
     include: {
-      seller: { select: { id: true, name: true, storeName: true } },
+      seller: { select: { id: true, name: true, storeName: true, followerCount: true } },
       products: {
         include: { product: true },
         orderBy: [{ isPinned: 'desc' }, { displayOrder: 'asc' }],
@@ -208,10 +209,61 @@ router.post(
   }
 );
 
+const createLiveCommentSchema = z.object({
+  senderName: z.string().trim().min(1).max(60).optional().default('Pembeli'),
+  message: z.string().trim().min(1).max(500),
+});
+
+router.post('/live-sessions/:id/like', async (req, res) => {
+  const session = await prisma.liveSession.update({
+    where: { id: req.params.id },
+    data: { likeCount: { increment: 1 } },
+    select: { id: true, likeCount: true },
+  });
+  sendSuccess(res, session);
+});
+
+router.get('/live-sessions/:id/comments', async (req, res) => {
+  const comments = await prisma.liveComment.findMany({
+    where: { liveSessionId: req.params.id },
+    orderBy: { createdAt: 'asc' },
+    take: 50,
+  });
+  sendSuccess(res, comments);
+});
+
+router.post(
+  '/live-sessions/:id/comments',
+  validateBody(createLiveCommentSchema),
+  async (req, res) => {
+    const liveSession = await prisma.liveSession.findUnique({ where: { id: req.params.id } });
+    if (!liveSession) {
+      throw new AppError('Live session not found', 404);
+    }
+
+    const comment = await prisma.liveComment.create({
+      data: {
+        liveSessionId: liveSession.id,
+        senderName: req.body.senderName || 'Pembeli',
+        message: req.body.message,
+      },
+    });
+
+    sendSuccess(res, comment, 201);
+  }
+);
+
 router.patch(
   '/live-sessions/:id/products/:productId',
   validateBody(updateLiveProductSchema),
   async (req, res) => {
+    if (req.body.isPinned === true) {
+      await prisma.liveSessionProduct.updateMany({
+        where: { liveSessionId: req.params.id },
+        data: { isPinned: false },
+      });
+    }
+
     const updated = await prisma.liveSessionProduct.update({
       where: {
         liveSessionId_productId: {

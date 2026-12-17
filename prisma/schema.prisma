@@ -9,18 +9,32 @@ datasource db {
 }
 
 model Seller {
-  id        String   @id @default(cuid())
-  name      String
-  storeName String
-  email     String   @unique
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id            String   @id @default(cuid())
+  name          String
+  storeName     String
+  email         String   @unique
+  followerCount Int      @default(0)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
 
   products         Product[]
   liveSessions     LiveSession[]
   shortVideos      ShortVideo[]
   flashSales       FlashSale[]
   aiGenerationLogs AiGenerationLog[]
+  followers        SellerFollow[]
+}
+
+model SellerFollow {
+  id          String   @id @default(cuid())
+  sellerId    String
+  followerKey String
+  createdAt   DateTime @default(now())
+
+  seller Seller @relation(fields: [sellerId], references: [id], onDelete: Cascade)
+
+  @@unique([sellerId, followerKey])
+  @@index([sellerId])
 }
 
 model Product {
@@ -64,6 +78,7 @@ model LiveSession {
   playbackUrl  String?
   thumbnailUrl String?
   viewerCount  Int        @default(0)
+  likeCount    Int        @default(0)
   scheduledAt  DateTime?
   startedAt    DateTime?
   endedAt      DateTime?
@@ -72,8 +87,21 @@ model LiveSession {
 
   seller   Seller               @relation(fields: [sellerId], references: [id], onDelete: Cascade)
   products LiveSessionProduct[]
+  comments LiveComment[]
 
   @@index([sellerId, status])
+}
+
+model LiveComment {
+  id            String   @id @default(cuid())
+  liveSessionId String
+  senderName    String   @default("Pembeli")
+  message       String
+  createdAt     DateTime @default(now())
+
+  liveSession LiveSession @relation(fields: [liveSessionId], references: [id], onDelete: Cascade)
+
+  @@index([liveSessionId, createdAt])
 }
 
 model LiveSessionProduct {

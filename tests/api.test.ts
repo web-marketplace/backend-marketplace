@@ -85,6 +85,35 @@ describe('1. Live & Short Video CRUD', () => {
     expect(updateRes.status).toBe(200);
     expect(updateRes.body.data.viewerCount).toBe(42);
 
+    // Live Room Like & Comments
+    const likeLiveRes = await request(app).post(`/api/live-sessions/${liveId}/like`);
+    expect(likeLiveRes.status).toBe(200);
+    expect(likeLiveRes.body.data.likeCount).toBe(1);
+
+    const commentRes = await request(app)
+      .post(`/api/live-sessions/${liveId}/comments`)
+      .send({ senderName: 'Budi', message: 'Spill produk kopi gula aren kak!' });
+    expect(commentRes.status).toBe(201);
+
+    const commentsListRes = await request(app).get(`/api/live-sessions/${liveId}/comments`);
+    expect(commentsListRes.status).toBe(200);
+    expect(commentsListRes.body.data.length).toBeGreaterThanOrEqual(1);
+
+    // Follow & Unfollow Seller
+    const followRes = await request(app)
+      .post(`/api/sellers/${sellerId}/follow`)
+      .send({ followerKey: 'buyer-test-key' });
+    expect(followRes.status).toBe(201);
+    expect(followRes.body.data.isFollowing).toBe(true);
+    expect(followRes.body.data.followerCount).toBe(1);
+
+    const unfollowRes = await request(app)
+      .delete(`/api/sellers/${sellerId}/follow`)
+      .send({ followerKey: 'buyer-test-key' });
+    expect(unfollowRes.status).toBe(200);
+    expect(unfollowRes.body.data.isFollowing).toBe(false);
+    expect(unfollowRes.body.data.followerCount).toBe(0);
+
     const deleteRes = await request(app).delete(`/api/live-sessions/${liveId}`);
     expect(deleteRes.status).toBe(200);
     expect(deleteRes.body.data.deleted).toBe(true);

@@ -39,6 +39,136 @@ router.post('/sellers', validateBody(createSellerSchema), async (req, res) => {
   sendSuccess(res, seller, 201);
 });
 
+const followSellerSchema = z.object({
+  followerKey: z.string().trim().min(1).max(120),
+});
+
+router.get('/sellers/:id/follow-status', async (req, res) => {
+  const followerKey =
+    typeof req.query.followerKey === 'string' ? req.query.followerKey.trim() : '';
+
+  const seller = await prisma.seller.findUnique({
+    where: { id: req.params.id },
+    select: { id: true, name: true, storeName: true, followerCount: true },
+  });
+  if (!seller) {
+    throw new AppError('Seller not found', 404);
+  }
+
+  let isFollowing = false;
+  if (followerKey) {
+    const existing = await prisma.sellerFollow.findUnique({
+      where: {
+        sellerId_followerKey: {
+          sellerId: seller.id,
+          followerKey,
+        },
+      },
+    });
+    isFollowing = Boolean(existing);
+  }
+
+  sendSuccess(res, { ...seller, isFollowing });
+});
+
+router.post('/sellers/:id/follow', validateBody(followSellerSchema), async (req, res) => {
+  const { followerKey } = req.body as { followerKey: string };
+  const seller = await prisma.seller.findUnique({ where: { id: req.params.id } });
+  if (!seller) {
+    throw new AppError('Seller not found', 404);
+  }
+
+  const result = await prisma.$transaction(async (tx) => {
+    const existing = await tx.sellerFollow.findUnique({
+      where: {
+        sellerId_followerKey: {
+          sellerId: seller.id,
+          followerKey,
+        },
+      },
+    });
+
+    if (existing) {
+      return {
+        sellerId: seller.id,
+        storeName: seller.storeName,
+        followerCount: seller.followerCount,
+        isFollowing: true,
+      };
+    }
+
+    await tx.sellerFollow.create({
+      data: {
+        sellerId: seller.id,
+        followerKey,
+      },
+    });
+
+    const updatedSeller = await tx.seller.update({
+      where: { id: seller.id },
+      data: { followerCount: { increment: 1 } },
+      select: { id: true, storeName: true, followerCount: true },
+    });
+
+    return {
+      sellerId: updatedSeller.id,
+      storeName: updatedSeller.storeName,
+      followerCount: updatedSeller.followerCount,
+      isFollowing: true,
+    };
+  });
+
+  sendSuccess(res, result, 201);
+});
+
+router.delete('/sellers/:id/follow', async (req, res) => {
+  const followerKey =
+    (typeof req.body?.followerKey === 'string' && req.body.followerKey.trim()) ||
+    (typeof req.query.followerKey === 'string' && req.query.followerKey.trim()) ||
+    '';
+
+  if (!followerKey) {
+    throw new AppError('followerKey is required', 400);
+  }
+
+  const seller = await prisma.seller.findUnique({ where: { id: req.params.id } });
+  if (!seller) {
+    throw new AppError('Seller not found', 404);
+  }
+
+  const result = await prisma.$transaction(async (tx) => {
+    const deleted = await tx.sellerFollow.deleteMany({
+      where: {
+        sellerId: seller.id,
+        followerKey,
+      },
+    });
+
+    if (deleted.count > 0 && seller.followerCount > 0) {
+      const updatedSeller = await tx.seller.update({
+        where: { id: seller.id },
+        data: { followerCount: { decrement: 1 } },
+        select: { id: true, storeName: true, followerCount: true },
+      });
+      return {
+        sellerId: updatedSeller.id,
+        storeName: updatedSeller.storeName,
+        followerCount: updatedSeller.followerCount,
+        isFollowing: false,
+      };
+    }
+
+    return {
+      sellerId: seller.id,
+      storeName: seller.storeName,
+      followerCount: seller.followerCount,
+      isFollowing: false,
+    };
+  });
+
+  sendSuccess(res, result);
+});
+
 // Products
 router.get('/products', async (req, res) => {
   const sellerId = typeof req.query.sellerId === 'string' ? req.query.sellerId : undefined;
