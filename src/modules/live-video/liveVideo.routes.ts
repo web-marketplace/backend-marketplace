@@ -10,6 +10,61 @@ import { validateBody } from '../../middleware/validate';
 
 const router = Router();
 
+type StreamSignal = { id: number; peerId: string; from: 'host' | 'viewer'; type: 'offer' | 'answer' | 'candidate' | 'leave'; payload?: unknown; createdAt: number };
+const streamSignals = new Map<string, StreamSignal[]>();
+let nextSignalId = 1;
+const streamSignalSchema = z.object({
+  peerId: z.string().min(8).max(100),
+  from: z.enum(['host', 'viewer']),
+  type: z.enum(['offer', 'answer', 'candidate', 'leave']),
+  payload: z.unknown().optional(),
+  streamKey: z.string().optional(),
+});
+
+async function getLiveStreamSession(sessionId: string) {
+  const session = await prisma.liveSession.findUnique({ where: { id: sessionId } });
+  if (!session) throw new AppError('Live session not found', 404);
+  if (session.status !== LiveStatus.LIVE) throw new AppError('Live stream is not active', 409);
+  return session;
+}
+
+// REST signaling relay for WebRTC. Media flows directly from host browser to viewers.
+router.post('/live-sessions/:id/stream/signals', validateBody(streamSignalSchema), async (req, res) => {
+  const session = await getLiveStreamSession(req.params.id);
+  const signal = req.body as z.infer<typeof streamSignalSchema>;
+  if (signal.from === 'host' && signal.streamKey !== session.streamKey) {
+    throw new AppError('Invalid stream key', 403);
+  }
+
+  const sessionSignals = streamSignals.get(session.id) || [];
+  const item: StreamSignal = {
+    id: nextSignalId++, peerId: signal.peerId, from: signal.from,
+    type: signal.type, payload: signal.payload, createdAt: Date.now(),
+  };
+  sessionSignals.push(item);
+  const cutoff = Date.now() - 30 * 60 * 1000;
+  const retained = sessionSignals.filter((entry) => entry.createdAt > cutoff).slice(-3000);
+  streamSignals.set(session.id, retained);
+  sendSuccess(res, { accepted: true, signalId: item.id }, 202);
+});
+
+router.get('/live-sessions/:id/stream/signals', async (req, res) => {
+  const session = await getLiveStreamSession(req.params.id);
+  const role = req.query.role === 'host' ? 'host' : 'viewer';
+  const peerId = typeof req.query.peerId === 'string' ? req.query.peerId : '';
+  const after = Number(req.query.after || 0);
+  if (!peerId || (role !== 'host' && peerId.length > 100) || !Number.isSafeInteger(after) || after < 0) {
+    throw new AppError('Invalid signaling cursor or peer ID', 400);
+  }
+  if (role === 'host' && req.query.streamKey !== session.streamKey) {
+    throw new AppError('Invalid stream key', 403);
+  }
+  const signals = (streamSignals.get(session.id) || []).filter((signal) =>
+    signal.id > after && (peerId === '*' || signal.peerId === peerId) && (role === 'host' ? signal.from === 'viewer' : signal.from === 'host')
+  );
+  sendSuccess(res, signals);
+});
+
 // ==========================================
 // LIVE SESSIONS
 // ==========================================
@@ -156,6 +211,7 @@ router.patch('/live-sessions/:id/status', validateBody(updateLiveStatusSchema), 
   }
 
   const now = new Date();
+  if (status === LiveStatus.LIVE) streamSignals.delete(existing.id);
   const session = await prisma.liveSession.update({
     where: { id: req.params.id },
     data: {
