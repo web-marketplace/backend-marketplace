@@ -15,8 +15,33 @@ import chatRouter from './routes/chat';
 export function createApp() {
   const app = express();
 
-  const corsOrigin = process.env.CORS_ORIGIN || '*';
-  app.use(cors({ origin: corsOrigin === '*' ? true : corsOrigin.split(',') }));
+  const rawCors = (process.env.CORS_ORIGIN || '*').replace(/^["']|["']$/g, '').trim();
+  const allowedOrigins = rawCors
+    .split(',')
+    .map((o) => o.trim().replace(/\/$/, ''))
+    .filter(Boolean);
+
+  app.use(
+    cors({
+      origin: (origin, callback) => {
+        if (!origin) return callback(null, true);
+        const cleanOrigin = origin.replace(/\/$/, '');
+        if (
+          rawCors === '*' ||
+          allowedOrigins.includes('*') ||
+          allowedOrigins.includes(cleanOrigin) ||
+          cleanOrigin.endsWith('.vercel.app') ||
+          cleanOrigin.startsWith('http://localhost:')
+        ) {
+          return callback(null, true);
+        }
+        return callback(null, false);
+      },
+      credentials: true,
+      methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+      allowedHeaders: ['Content-Type', 'Authorization', 'x-admin-key'],
+    })
+  );
   app.use(express.json());
 
   app.get('/health', (_req, res) => {
