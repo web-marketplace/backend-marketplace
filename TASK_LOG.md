@@ -124,3 +124,19 @@ Catatan pekerjaan harian yang telah dikerjakan setelah prompt / perubahan kode.
 - **Verifikasi:**
   - `npm.cmd run build` (`tsc`) lulus tanpa error.
   - Endpoint live `https://backend-marketplace-theta.vercel.app/health` & `https://backend-marketplace-theta.vercel.app/api/sellers` (`GET` `200`, `OPTIONS` `204`) terverifikasi mengembalikan header `Access-Control-Allow-Origin: https://frontend-marketplace-lac.vercel.app`.
+
+---
+
+## 2026-12-18 (`Fachri`)
+
+### 1. Perbaikan Live WebRTC Signaling (Persisten di Supabase) & Komentar Live Terbaru
+- **File diubah:**
+  - `prisma/schema.prisma` (menambahkan model `LiveSignal` dan relasi `signals` pada `LiveSession`)
+  - `src/modules/live-video/liveVideo.routes.ts`
+- **Ringkasan:**
+  - Memindahkan penyimpanan sinyal WebRTC (`offer`, `answer`, `candidate`, `leave`) dari memori proses (`Map`) ke tabel `LiveSignal` di PostgreSQL Supabase agar berfungsi stabil di lingkungan serverless Vercel (lintas instance).
+  - Memperbarui `GET /api/live-sessions/:id/comments` agar mengambil 50 komentar **terbaru** (`orderBy: { createdAt: 'desc' }` lalu dibalik urutannya) sehingga komentar baru selalu muncul.
+- **Verifikasi:**
+  - `npx.cmd prisma db push` & `npx.cmd prisma generate` berhasil menyinkronkan tabel `LiveSignal` ke Supabase.
+  - `npm.cmd run build` (`tsc`) lulus tanpa error.
+  - `npm.cmd test` (`vitest run`) lulus **6/6 test passed**.
