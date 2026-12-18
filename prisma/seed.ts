@@ -7,12 +7,12 @@ async function main() {
     where: { email: 'seller@toco-demo.id' },
     update: {
       name: 'Barista & Owner',
-      storeName: 'tocoffee - Cisauk',
+      storeName: 'toco market - Cisauk',
     },
     create: {
       id: 'seller-demo-1',
       name: 'Barista & Owner',
-      storeName: 'tocoffee - Cisauk',
+      storeName: 'toco market - Cisauk',
       email: 'seller@toco-demo.id',
     },
   });
