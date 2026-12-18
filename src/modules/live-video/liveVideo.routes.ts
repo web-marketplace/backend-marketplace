@@ -10,9 +10,6 @@ import { validateBody } from '../../middleware/validate';
 
 const router = Router();
 
-type StreamSignal = { id: number; peerId: string; from: 'host' | 'viewer'; type: 'offer' | 'answer' | 'candidate' | 'leave'; payload?: unknown; createdAt: number };
-const streamSignals = new Map<string, StreamSignal[]>();
-let nextSignalId = 1;
 const streamSignalSchema = z.object({
   peerId: z.string().min(8).max(100),
   from: z.enum(['host', 'viewer']),
@@ -28,7 +25,7 @@ async function getLiveStreamSession(sessionId: string) {
   return session;
 }
 
-// REST signaling relay for WebRTC. Media flows directly from host browser to viewers.
+// REST signaling relay for WebRTC persisted in DB (works across Vercel serverless instances).
 router.post('/live-sessions/:id/stream/signals', validateBody(streamSignalSchema), async (req, res) => {
   const session = await getLiveStreamSession(req.params.id);
   const signal = req.body as z.infer<typeof streamSignalSchema>;
@@ -36,15 +33,25 @@ router.post('/live-sessions/:id/stream/signals', validateBody(streamSignalSchema
     throw new AppError('Invalid stream key', 403);
   }
 
-  const sessionSignals = streamSignals.get(session.id) || [];
-  const item: StreamSignal = {
-    id: nextSignalId++, peerId: signal.peerId, from: signal.from,
-    type: signal.type, payload: signal.payload, createdAt: Date.now(),
-  };
-  sessionSignals.push(item);
-  const cutoff = Date.now() - 30 * 60 * 1000;
-  const retained = sessionSignals.filter((entry) => entry.createdAt > cutoff).slice(-3000);
-  streamSignals.set(session.id, retained);
+  const item = await prisma.liveSignal.create({
+    data: {
+      liveSessionId: session.id,
+      peerId: signal.peerId,
+      from: signal.from,
+      type: signal.type,
+      payload: signal.payload !== undefined ? JSON.stringify(signal.payload) : null,
+    },
+    select: { id: true },
+  });
+
+  // Clean up stale signals older than 30 minutes opportunistically
+  const cutoff = new Date(Date.now() - 30 * 60 * 1000);
+  prisma.liveSignal
+    .deleteMany({
+      where: { liveSessionId: session.id, createdAt: { lt: cutoff } },
+    })
+    .catch(() => {});
+
   sendSuccess(res, { accepted: true, signalId: item.id }, 202);
 });
 
@@ -59,9 +66,27 @@ router.get('/live-sessions/:id/stream/signals', async (req, res) => {
   if (role === 'host' && req.query.streamKey !== session.streamKey) {
     throw new AppError('Invalid stream key', 403);
   }
-  const signals = (streamSignals.get(session.id) || []).filter((signal) =>
-    signal.id > after && (peerId === '*' || signal.peerId === peerId) && (role === 'host' ? signal.from === 'viewer' : signal.from === 'host')
-  );
+
+  const rows = await prisma.liveSignal.findMany({
+    where: {
+      liveSessionId: session.id,
+      id: { gt: after },
+      from: role === 'host' ? 'viewer' : 'host',
+      ...(peerId !== '*' ? { peerId } : {}),
+    },
+    orderBy: { id: 'asc' },
+    take: 200,
+  });
+
+  const signals = rows.map((row) => ({
+    id: row.id,
+    peerId: row.peerId,
+    from: row.from,
+    type: row.type,
+    payload: row.payload ? JSON.parse(row.payload) : undefined,
+    createdAt: row.createdAt.getTime(),
+  }));
+
   sendSuccess(res, signals);
 });
 
@@ -211,7 +236,9 @@ router.patch('/live-sessions/:id/status', validateBody(updateLiveStatusSchema), 
   }
 
   const now = new Date();
-  if (status === LiveStatus.LIVE) streamSignals.delete(existing.id);
+  if (status === LiveStatus.LIVE) {
+    await prisma.liveSignal.deleteMany({ where: { liveSessionId: existing.id } });
+  }
   const session = await prisma.liveSession.update({
     where: { id: req.params.id },
     data: {
@@ -282,10 +309,10 @@ router.post('/live-sessions/:id/like', async (req, res) => {
 router.get('/live-sessions/:id/comments', async (req, res) => {
   const comments = await prisma.liveComment.findMany({
     where: { liveSessionId: req.params.id },
-    orderBy: { createdAt: 'asc' },
+    orderBy: { createdAt: 'desc' },
     take: 50,
   });
-  sendSuccess(res, comments);
+  sendSuccess(res, comments.reverse());
 });
 
 router.post(

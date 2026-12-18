@@ -88,8 +88,23 @@ model LiveSession {
   seller   Seller               @relation(fields: [sellerId], references: [id], onDelete: Cascade)
   products LiveSessionProduct[]
   comments LiveComment[]
+  signals  LiveSignal[]
 
   @@index([sellerId, status])
+}
+
+model LiveSignal {
+  id            Int      @id @default(autoincrement())
+  liveSessionId String
+  peerId        String
+  from          String
+  type          String
+  payload       String?
+  createdAt     DateTime @default(now())
+
+  liveSession LiveSession @relation(fields: [liveSessionId], references: [id], onDelete: Cascade)
+
+  @@index([liveSessionId, id])
 }
 
 model LiveComment {
