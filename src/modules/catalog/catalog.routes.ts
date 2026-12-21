@@ -169,14 +169,158 @@ router.delete('/sellers/:id/follow', async (req, res) => {
   sendSuccess(res, result);
 });
 
-// Products
+// Products with aggregated product rating & store trust rating
 router.get('/products', async (req, res) => {
-  const sellerId = typeof req.query.sellerId === 'string' ? req.query.sellerId : undefined;
-  const products = await prisma.product.findMany({
-    where: sellerId ? { sellerId } : undefined,
-    orderBy: { createdAt: 'desc' },
+  const sellerId = typeof req.query.sellerId === 'string' && req.query.sellerId ? req.query.sellerId : undefined;
+  const [products, productStats, sellerStats] = await Promise.all([
+    prisma.product.findMany({
+      where: sellerId ? { sellerId } : undefined,
+      include: {
+        seller: { select: { id: true, storeName: true, name: true } },
+      },
+      orderBy: { createdAt: 'desc' },
+    }),
+    prisma.productReview.groupBy({
+      by: ['productId'],
+      _avg: { rating: true },
+      _count: { rating: true },
+    }),
+    prisma.productReview.groupBy({
+      by: ['sellerId'],
+      _avg: { rating: true },
+      _count: { rating: true },
+    }),
+  ]);
+
+  const prodMap = new Map(
+    productStats.map((s) => [
+      s.productId,
+      { ratingAvg: Number((s._avg.rating || 0).toFixed(1)), reviewCount: s._count.rating },
+    ])
+  );
+  const sellerMap = new Map(
+    sellerStats.map((s) => [
+      s.sellerId,
+      {
+        sellerRatingAvg: Number((s._avg.rating || 0).toFixed(1)),
+        sellerReviewCount: s._count.rating,
+      },
+    ])
+  );
+
+  const enriched = products.map((p) => {
+    const pStat = prodMap.get(p.id) || { ratingAvg: 0, reviewCount: 0 };
+    const sStat = sellerMap.get(p.sellerId) || { sellerRatingAvg: 0, sellerReviewCount: 0 };
+    return {
+      ...p,
+      ratingAvg: pStat.ratingAvg,
+      reviewCount: pStat.reviewCount,
+      sellerRatingAvg: sStat.sellerRatingAvg,
+      sellerReviewCount: sStat.sellerReviewCount,
+      isTrustedStore: sStat.sellerReviewCount >= 1 && sStat.sellerRatingAvg >= 4.0,
+    };
   });
-  sendSuccess(res, products);
+
+  sendSuccess(res, enriched);
+});
+
+const createProductReviewSchema = z.object({
+  reviewerName: z.string().trim().min(1).max(80).optional().default('Pembeli'),
+  rating: z.coerce.number().int().min(1).max(5),
+  comment: z.string().trim().min(1).max(1000),
+});
+
+router.get('/products/:id/reviews', async (req, res) => {
+  const product = await prisma.product.findUnique({
+    where: { id: req.params.id },
+    include: { seller: { select: { id: true, storeName: true } } },
+  });
+  if (!product) {
+    throw new AppError('Product not found', 404);
+  }
+
+  const [reviews, prodAgg, sellerAgg] = await Promise.all([
+    prisma.productReview.findMany({
+      where: { productId: product.id },
+      orderBy: { createdAt: 'desc' },
+      take: 50,
+    }),
+    prisma.productReview.aggregate({
+      where: { productId: product.id },
+      _avg: { rating: true },
+      _count: { rating: true },
+    }),
+    prisma.productReview.aggregate({
+      where: { sellerId: product.sellerId },
+      _avg: { rating: true },
+      _count: { rating: true },
+    }),
+  ]);
+
+  const sellerRatingAvg = Number((sellerAgg._avg.rating || 0).toFixed(1));
+  const sellerReviewCount = sellerAgg._count.rating;
+
+  sendSuccess(res, {
+    productId: product.id,
+    ratingAvg: Number((prodAgg._avg.rating || 0).toFixed(1)),
+    reviewCount: prodAgg._count.rating,
+    sellerId: product.sellerId,
+    storeName: product.seller.storeName,
+    sellerRatingAvg,
+    sellerReviewCount,
+    isTrustedStore: sellerReviewCount >= 1 && sellerRatingAvg >= 4.0,
+    reviews,
+  });
+});
+
+router.post(
+  '/products/:id/reviews',
+  validateBody(createProductReviewSchema),
+  async (req, res) => {
+    const product = await prisma.product.findUnique({ where: { id: req.params.id } });
+    if (!product) {
+      throw new AppError('Product not found', 404);
+    }
+
+    const review = await prisma.productReview.create({
+      data: {
+        productId: product.id,
+        sellerId: product.sellerId,
+        reviewerName: req.body.reviewerName || 'Pembeli',
+        rating: req.body.rating,
+        comment: req.body.comment,
+      },
+    });
+
+    sendSuccess(res, review, 201);
+  }
+);
+
+router.get('/sellers/:id/rating', async (req, res) => {
+  const seller = await prisma.seller.findUnique({
+    where: { id: req.params.id },
+    select: { id: true, storeName: true },
+  });
+  if (!seller) {
+    throw new AppError('Seller not found', 404);
+  }
+
+  const agg = await prisma.productReview.aggregate({
+    where: { sellerId: seller.id },
+    _avg: { rating: true },
+    _count: { rating: true },
+  });
+
+  const ratingAvg = Number((agg._avg.rating || 0).toFixed(1));
+  const reviewCount = agg._count.rating;
+
+  sendSuccess(res, {
+    sellerId: seller.id,
+    storeName: seller.storeName,
+    ratingAvg,
+    reviewCount,
+    isTrustedStore: reviewCount >= 1 && ratingAvg >= 4.0,
+  });
 });
 
 router.get('/products/:id', async (req, res) => {

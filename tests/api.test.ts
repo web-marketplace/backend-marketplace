@@ -344,3 +344,29 @@ describe('5. Orders & Transfer Payment Verification', () => {
     await prisma.order.delete({ where: { id: orderId } });
   });
 });
+
+describe('6. Product Ratings & Store Trust Reviews', () => {
+  it('submits product rating and comment, aggregates product & store rating, and marks trusted store', async () => {
+    const reviewRes = await request(app)
+      .post(`/api/products/${productId}/reviews`)
+      .send({
+        reviewerName: 'Andi',
+        rating: 5,
+        comment: 'Produknya mantap, pengiriman cepat dan suara jernih!',
+      });
+    expect(reviewRes.status).toBe(201);
+    expect(reviewRes.body.data.rating).toBe(5);
+
+    const listRes = await request(app).get(`/api/products/${productId}/reviews`);
+    expect(listRes.status).toBe(200);
+    expect(listRes.body.data.ratingAvg).toBe(5);
+    expect(listRes.body.data.isTrustedStore).toBe(true);
+    expect(listRes.body.data.reviews.length).toBeGreaterThanOrEqual(1);
+
+    const sellerRatingRes = await request(app).get(`/api/sellers/${sellerId}/rating`);
+    expect(sellerRatingRes.status).toBe(200);
+    expect(sellerRatingRes.body.data.isTrustedStore).toBe(true);
+
+    await prisma.productReview.delete({ where: { id: reviewRes.body.data.id } });
+  });
+});
