@@ -9,7 +9,14 @@ const router = Router();
 const createSellerSchema = z.object({
   name: z.string().min(2).max(100),
   storeName: z.string().min(2).max(120),
+  storeAddress: z.string().trim().max(250).optional().default(''),
   email: z.string().email(),
+});
+
+const updateSellerSchema = z.object({
+  name: z.string().min(2).max(100).optional(),
+  storeName: z.string().min(2).max(120).optional(),
+  storeAddress: z.string().trim().max(250).optional(),
 });
 
 const createProductSchema = z.object({
@@ -37,6 +44,14 @@ router.post('/sellers', validateBody(createSellerSchema), async (req, res) => {
     data: req.body,
   });
   sendSuccess(res, seller, 201);
+});
+
+router.patch('/sellers/:id', validateBody(updateSellerSchema), async (req, res) => {
+  const seller = await prisma.seller.update({
+    where: { id: req.params.id },
+    data: req.body,
+  });
+  sendSuccess(res, seller);
 });
 
 const followSellerSchema = z.object({
@@ -176,7 +191,7 @@ router.get('/products', async (req, res) => {
     prisma.product.findMany({
       where: sellerId ? { sellerId } : undefined,
       include: {
-        seller: { select: { id: true, storeName: true, name: true } },
+        seller: { select: { id: true, storeName: true, storeAddress: true, name: true } },
       },
       orderBy: { createdAt: 'desc' },
     }),
@@ -233,7 +248,7 @@ const createProductReviewSchema = z.object({
 router.get('/products/:id/reviews', async (req, res) => {
   const product = await prisma.product.findUnique({
     where: { id: req.params.id },
-    include: { seller: { select: { id: true, storeName: true } } },
+    include: { seller: { select: { id: true, storeName: true, storeAddress: true } } },
   });
   if (!product) {
     throw new AppError('Product not found', 404);
@@ -266,6 +281,7 @@ router.get('/products/:id/reviews', async (req, res) => {
     reviewCount: prodAgg._count.rating,
     sellerId: product.sellerId,
     storeName: product.seller.storeName,
+    storeAddress: product.seller.storeAddress,
     sellerRatingAvg,
     sellerReviewCount,
     isTrustedStore: sellerReviewCount >= 1 && sellerRatingAvg >= 4.0,

@@ -114,9 +114,15 @@ describe('1. Live & Short Video CRUD', () => {
     expect(unfollowRes.body.data.isFollowing).toBe(false);
     expect(unfollowRes.body.data.followerCount).toBe(0);
 
-    const deleteRes = await request(app).delete(`/api/live-sessions/${liveId}`);
-    expect(deleteRes.status).toBe(200);
-    expect(deleteRes.body.data.deleted).toBe(true);
+    // Ending a live session automatically deletes it
+    const endRes = await request(app)
+      .patch(`/api/live-sessions/${liveId}/status`)
+      .send({ status: 'ENDED' });
+    expect(endRes.status).toBe(200);
+    expect(endRes.body.data.deleted).toBe(true);
+
+    const afterEndRes = await request(app).get(`/api/live-sessions/${liveId}`);
+    expect(afterEndRes.status).toBe(404);
   });
 
   it('supports full CRUD and like for short videos', async () => {

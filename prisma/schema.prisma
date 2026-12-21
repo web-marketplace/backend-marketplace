@@ -12,6 +12,7 @@ model Seller {
   id            String   @id @default(cuid())
   name          String
   storeName     String
+  storeAddress  String   @default("")
   email         String   @unique
   followerCount Int      @default(0)
   createdAt     DateTime @default(now())

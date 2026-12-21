@@ -236,6 +236,12 @@ router.patch('/live-sessions/:id/status', validateBody(updateLiveStatusSchema), 
   }
 
   const now = new Date();
+  if (status === LiveStatus.ENDED) {
+    await prisma.liveSession.delete({ where: { id: existing.id } });
+    sendSuccess(res, { id: existing.id, status: LiveStatus.ENDED, deleted: true });
+    return;
+  }
+
   if (status === LiveStatus.LIVE) {
     await prisma.liveSignal.deleteMany({ where: { liveSessionId: existing.id } });
   }
@@ -244,7 +250,6 @@ router.patch('/live-sessions/:id/status', validateBody(updateLiveStatusSchema), 
     data: {
       status,
       ...(status === LiveStatus.LIVE && !existing.startedAt ? { startedAt: now } : {}),
-      ...(status === LiveStatus.ENDED ? { endedAt: now } : {}),
     },
   });
 
