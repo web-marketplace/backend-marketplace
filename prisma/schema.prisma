@@ -23,6 +23,7 @@ model Seller {
   flashSales       FlashSale[]
   aiGenerationLogs AiGenerationLog[]
   followers        SellerFollow[]
+  orders           Order[]
 }
 
 model SellerFollow {
@@ -293,4 +294,37 @@ model Feedback {
   user       User?          @relation(fields: [userId], references: [id], onDelete: SetNull)
 
   @@index([status, createdAt])
+}
+
+// ==========================================
+// 6. ORDERS & TRANSFER PAYMENT VERIFICATION
+// ==========================================
+
+enum OrderStatus {
+  PENDING_PAYMENT
+  PAID
+  CANCELLED
+}
+
+model Order {
+  id          String      @id @default(cuid())
+  orderCode   String      @unique
+  sellerId    String
+  buyerName   String      @default("Pembeli")
+  buyerEmail  String?
+  outletName  String
+  outletArea  String      @default("")
+  detailInfo  String      @default("")
+  paymentMethod String    @default("QRIS")
+  totalAmount Int
+  itemsJson   String
+  transferRef String?
+  status      OrderStatus @default(PENDING_PAYMENT)
+  paidAt      DateTime?
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  seller Seller @relation(fields: [sellerId], references: [id], onDelete: Cascade)
+
+  @@index([sellerId, status, createdAt])
 }

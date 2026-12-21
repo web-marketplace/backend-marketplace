@@ -308,3 +308,39 @@ describe('4. User Feedback & Admin/User Auth', () => {
     expect(delRes.status).toBe(200);
   });
 });
+
+describe('5. Orders & Transfer Payment Verification', () => {
+  it('starts order as PENDING_PAYMENT, accepts buyer transfer proof without marking paid, and marks PAID on seller confirmation', async () => {
+    const createRes = await request(app).post('/api/orders').send({
+      sellerId,
+      buyerName: 'Pembeli Transfer',
+      outletName: 'toco market - Cisauk',
+      outletArea: 'Cisauk',
+      paymentMethod: 'QRIS',
+      totalAmount: 42000,
+      items: [{ id: productId, name: 'Speaker Bluetooth Mini', qty: 1, unitPrice: 42000 }],
+    });
+    expect(createRes.status).toBe(201);
+    expect(createRes.body.data.status).toBe('PENDING_PAYMENT');
+    const orderId = createRes.body.data.id;
+
+    // Buyer submits transfer proof -> still PENDING_PAYMENT
+    const proofRes = await request(app)
+      .patch(`/api/orders/${orderId}/transfer-proof`)
+      .send({ transferRef: 'BCA a.n. Budi 1234' });
+    expect(proofRes.status).toBe(200);
+    expect(proofRes.body.data.status).toBe('PENDING_PAYMENT');
+    expect(proofRes.body.data.transferRef).toBe('BCA a.n. Budi 1234');
+
+    // Seller confirms incoming transfer -> PAID
+    const confirmRes = await request(app).patch(`/api/orders/${orderId}/confirm-payment`);
+    expect(confirmRes.status).toBe(200);
+    expect(confirmRes.body.data.status).toBe('PAID');
+
+    const statusRes = await request(app).get(`/api/orders/${orderId}/status`);
+    expect(statusRes.status).toBe(200);
+    expect(statusRes.body.data.status).toBe('PAID');
+
+    await prisma.order.delete({ where: { id: orderId } });
+  });
+});

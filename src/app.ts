@@ -10,6 +10,7 @@ import { catalogRouter } from './modules/catalog/catalog.routes';
 import { flashSaleRouter } from './modules/flash-sale/flashSale.routes';
 import { liveVideoRouter } from './modules/live-video/liveVideo.routes';
 import { feedbackRouter } from './modules/feedback/feedback.routes';
+import { ordersRouter } from './modules/orders/orders.routes';
 import chatRouter from './routes/chat';
 
 export function createApp() {
@@ -61,6 +62,7 @@ export function createApp() {
   app.use('/api', flashSaleRouter);
   app.use('/api', aiSellerRouter);
   app.use('/api', feedbackRouter);
+  app.use('/api', ordersRouter);
   app.use('/api', chatRouter);
 
   app.use(notFoundHandler);
