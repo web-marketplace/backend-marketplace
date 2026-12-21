@@ -47,6 +47,7 @@ const consultSchema = z.object({
   sellerId: z.string().min(1),
   message: z.string().min(1).max(2000),
   productId: z.string().min(1).optional(),
+  language: z.enum(['id', 'en']).optional().default('id'),
 });
 
 async function assertSellerAndOptionalProduct(sellerId: string, productId?: string) {
@@ -166,7 +167,7 @@ router.post('/ai/chat-reply', validateBody(chatReplySchema), async (req, res) =>
 });
 
 router.post('/ai/consult', validateBody(consultSchema), async (req, res) => {
-  const { sellerId, message, productId } = req.body;
+  const { sellerId, message, productId, language } = req.body;
   const seller = await prisma.seller.findUnique({ where: { id: sellerId } });
   if (!seller) {
     throw new AppError('Seller not found', 404);
@@ -235,6 +236,7 @@ router.post('/ai/consult', validateBody(consultSchema), async (req, res) => {
           ownProducts.find((p) => p.category.toLowerCase() === comp.category.toLowerCase());
         return {
           id: comp.id,
+          sellerId: comp.sellerId,
           title: comp.title,
           category: comp.category,
           price: comp.price,
@@ -255,6 +257,7 @@ router.post('/ai/consult', validateBody(consultSchema), async (req, res) => {
   const { provider, output } = await generateSellerConsult({
     sellerStoreName: seller.storeName,
     message,
+    language,
     includeComparison,
     ownProducts,
     competitorProducts,

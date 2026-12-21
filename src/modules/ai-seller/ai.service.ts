@@ -270,6 +270,7 @@ export interface CatalogProductSummary {
 
 export interface CompetitorCard {
   id: string;
+  sellerId: string;
   title: string;
   category: string;
   price: number;
@@ -284,6 +285,7 @@ export interface CompetitorCard {
 export interface SellerConsultInput {
   sellerStoreName: string;
   message: string;
+  language: 'id' | 'en';
   includeComparison: boolean;
   ownProducts: CatalogProductSummary[];
   competitorProducts: CatalogProductSummary[];
@@ -310,31 +312,34 @@ export async function generateSellerConsult(
     )
     .join('\n');
 
-  const prompt = `Kamu adalah Konsultan Bisnis AI untuk seller "${input.sellerStoreName}" di marketplace tocoffee (Indonesia, mata uang IDR).
-Kamu memiliki akses ke data katalog marketplace.
+  const prompt = `Your name is Tocomin, a professional seller support assistant for "${input.sellerStoreName}" on toco market. Respond in ${input.language === 'en' ? 'English' : 'Indonesian'} only.
+Keep replies polite, clear, and concise (2–4 sentences). Use a short list only for multiple steps or recommendations. Separate paragraphs with a blank line. Avoid long introductions and do not repeat the question.
+Give practical, specific recommendations. Never invent data; say clearly when catalog information is unavailable. Format prices as Indonesian Rupiah (IDR) with thousands separators.
+${input.language === 'en' ? 'You have access to marketplace catalog data.' : 'Kamu memiliki akses ke data katalog marketplace.'}
 
-Katalog Toko Saya (${input.sellerStoreName}):
+${input.language === 'en' ? `My Store Catalog (${input.sellerStoreName}):` : `Katalog Toko Saya (${input.sellerStoreName}):`}
 ${ownCatalogText || '(Belum ada produk)'}
 ${
   input.includeComparison
-    ? `\nKatalog Seller Kompetitor di Marketplace:\n${compCatalogText || '(Belum ada produk kompetitor)'}`
+    ? `\n${input.language === 'en' ? 'Competitor Marketplace Catalog:' : 'Katalog Seller Kompetitor di Marketplace:'}\n${compCatalogText || '(No competitor products)'}`
     : ''
 }
 
-Pertanyaan Seller:
+${input.language === 'en' ? 'Seller question:' : 'Pertanyaan Seller:'}
 "${input.message}"
 
-Tugasmu:
+${input.language === 'en' ? 'Your task:' : 'Tugasmu:'}
 ${
   input.includeComparison
-    ? `1. Jawab pertanyaan seller secara spesifik dengan membandingkan data produk toko sendiri dan seller kompetitor di atas (sebutkan nama toko kompetitor, produk, harga, dan stok secara akurat).
-2. Berikan insight praktis dan ringkas dalam Bahasa Indonesia.`
-    : `1. Jawab pertanyaan seller secara ringkas, jelas, dan praktis dalam Bahasa Indonesia berdasarkan katalog toko saya di atas.
-2. JANGAN memunculkan atau membahas perbandingan harga maupun daftar produk kompetitor/toko lain karena seller tidak memintanya.`
+    ? `1. Compare the seller's products with competitors accurately.
+2. Visual cards show store, product, price, and stock details. Do not repeat those details in the answer.
+3. Give only a brief conclusion and one practical insight, in no more than 2 sentences.`
+    : `1. Answer the seller's question clearly and practically using the store catalog above.
+2. Do NOT mention or compare competitor prices or products unless the seller asks.`
 }
-3. Berikan 3 saran pertanyaan lanjutan yang relevan.
+${input.language === 'en' ? '3. Provide 3 relevant follow-up questions.' : '3. Berikan 3 saran pertanyaan lanjutan yang relevan.'}
 
-Balas HANYA dalam JSON dengan struktur:
+${input.language === 'en' ? 'Reply ONLY in JSON with this structure:' : 'Balas HANYA dalam JSON dengan struktur:'}
 {
   "answer": "string",
   "followUpSuggestions": ["string", "string", "string"]
@@ -354,11 +359,9 @@ Balas HANYA dalam JSON dengan struktur:
         followUpSuggestions:
           geminiResult.followUpSuggestions && geminiResult.followUpSuggestions.length > 0
             ? geminiResult.followUpSuggestions.slice(0, 3)
-            : [
-                'Produk apa yang paling cocok untuk Flash Sale?',
-                'Buatkan ide caption promo kopi hari ini',
-                'Bandingkan harga produk saya dengan kompetitor',
-              ],
+            : input.language === 'en'
+              ? ['Which product is best for a flash sale?', 'Suggest a promotion for my products', 'Compare my prices with competitors']
+              : ['Produk apa yang paling cocok untuk Flash Sale?', 'Buatkan ide caption promo produk saya', 'Bandingkan harga produk saya dengan kompetitor'],
       },
     };
   }
@@ -368,43 +371,32 @@ Balas HANYA dalam JSON dengan struktur:
   const lines: string[] = [];
 
   if (input.includeComparison && input.matchedCompetitors.length > 0) {
-    const stores = Array.from(new Set(input.matchedCompetitors.map((c) => c.storeName)));
-    lines.push(
-      `Berdasarkan katalog marketplace, ditemukan ${input.matchedCompetitors.length} produk kompetitor yang relevan dari ${stores.length} toko (${stores.join(', ')}):`
-    );
-    for (const c of input.matchedCompetitors.slice(0, 4)) {
-      const diffText =
-        c.priceDiff !== undefined && c.compareToTitle
-          ? c.priceDiff < 0
-            ? ` (Rp${Math.abs(c.priceDiff).toLocaleString('id-ID')} lebih murah dari ${c.compareToTitle} milikmu)`
-            : c.priceDiff > 0
-              ? ` (Rp${c.priceDiff.toLocaleString('id-ID')} lebih mahal dari ${c.compareToTitle} milikmu)`
-              : ` (sama dengan harga ${c.compareToTitle} milikmu)`
-          : '';
-      lines.push(`• ${c.storeName} — ${c.title}: Rp${c.price.toLocaleString('id-ID')} (stok ${c.stock})${diffText}`);
-    }
-  } else if (lower.includes('katalog') || lower.includes('produk') || lower.includes('stok')) {
-    lines.push(
-      `Saat ini toko ${input.sellerStoreName} memiliki ${input.ownProducts.length} produk aktif:`
-    );
+    lines.push(input.language === 'en'
+      ? `Found ${input.matchedCompetitors.length} relevant competitor products. See the comparison cards for prices and stock.`
+      : `Ditemukan ${input.matchedCompetitors.length} produk kompetitor yang relevan. Lihat kartu perbandingan untuk rincian harga dan stok.`);
+  } else if (lower.includes('catalog') || lower.includes('product') || lower.includes('stock') || lower.includes('katalog') || lower.includes('produk') || lower.includes('stok')) {
+    lines.push(input.language === 'en'
+      ? `Your store, ${input.sellerStoreName}, has ${input.ownProducts.length} active products:`
+      : `Saat ini toko ${input.sellerStoreName} memiliki ${input.ownProducts.length} produk aktif:`);
     for (const p of input.ownProducts.slice(0, 5)) {
-      lines.push(`• ${p.title} (${p.category}): Rp${p.price.toLocaleString('id-ID')} — stok ${p.stock}`);
+      lines.push(input.language === 'en'
+        ? `- ${p.title} (${p.category}): IDR ${p.price.toLocaleString('id-ID')} - stock ${p.stock}`
+        : `- ${p.title} (${p.category}): Rp${p.price.toLocaleString('id-ID')} - stok ${p.stock}`);
     }
   } else {
-    lines.push(
-      `Halo! Saya siap membantu mengelola toko ${input.sellerStoreName} (${input.ownProducts.length} produk aktif). Tanyakan ide promo, copywriting, atau minta perbandingan kompetitor jika diperlukan.`
-    );
+    lines.push(input.language === 'en'
+      ? `Hi! I can help manage ${input.sellerStoreName}, with ${input.ownProducts.length} active products. Ask about promotions, product copy, or competitor comparisons.`
+      : `Halo! Saya siap membantu mengelola toko ${input.sellerStoreName} (${input.ownProducts.length} produk aktif). Tanyakan ide promo, copywriting, atau perbandingan kompetitor.`);
   }
-
   return {
     provider: AiProvider.MOCK,
     output: {
       answer: lines.join('\n'),
       cards: input.includeComparison ? input.matchedCompetitors : [],
       followUpSuggestions: [
-        'Produk apa yang paling cocok untuk Flash Sale?',
-        'Buatkan ide promo untuk Kopi Susu Gula Aren',
-        'Bandingkan harga produk saya dengan kompetitor',
+        ...(input.language === 'en'
+          ? ['Which product is best for a flash sale?', 'Suggest a promotion for my products', 'Compare my prices with competitors']
+          : ['Produk apa yang paling cocok untuk Flash Sale?', 'Buatkan ide promo untuk produk saya', 'Bandingkan harga produk saya dengan kompetitor']),
       ],
     },
   };
