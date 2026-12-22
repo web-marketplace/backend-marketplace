@@ -140,7 +140,7 @@ router.get('/live-sessions', async (req, res) => {
       ...(status ? { status } : {}),
     },
     include: {
-      seller: { select: { id: true, name: true, storeName: true, followerCount: true } },
+      seller: { select: { id: true, name: true, storeName: true, storeAddress: true, followerCount: true } },
       products: {
         include: { product: true },
         orderBy: [{ isPinned: 'desc' }, { displayOrder: 'asc' }],
@@ -156,7 +156,7 @@ router.get('/live-sessions/:id', async (req, res) => {
   const session = await prisma.liveSession.findUnique({
     where: { id: req.params.id },
     include: {
-      seller: { select: { id: true, name: true, storeName: true, followerCount: true } },
+      seller: { select: { id: true, name: true, storeName: true, storeAddress: true, followerCount: true } },
       products: {
         include: { product: true },
         orderBy: [{ isPinned: 'desc' }, { displayOrder: 'asc' }],
@@ -491,6 +491,7 @@ router.get('/short-videos', async (req, res) => {
       ...(status ? { status } : {}),
     },
     include: {
+      seller: { select: { id: true, name: true, storeName: true, storeAddress: true } },
       product: { select: { id: true, title: true, price: true, imageUrl: true } },
     },
     orderBy: { createdAt: 'desc' },
@@ -503,7 +504,7 @@ router.get('/short-videos/:id', async (req, res) => {
   const video = await prisma.shortVideo.findUnique({
     where: { id: req.params.id },
     include: {
-      seller: { select: { id: true, name: true, storeName: true } },
+      seller: { select: { id: true, name: true, storeName: true, storeAddress: true } },
       product: true,
     },
   });
