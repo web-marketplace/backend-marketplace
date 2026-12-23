@@ -10,7 +10,7 @@ const createSellerSchema = z.object({
   name: z.string().min(2).max(100),
   storeName: z.string().min(2).max(120),
   storeAddress: z.string().trim().max(250).optional().default(''),
-  email: z.string().email(),
+  email: z.string().trim().email().transform((email) => email.toLowerCase()),
 });
 
 const updateSellerSchema = z.object({
@@ -40,6 +40,14 @@ router.get('/sellers', async (_req, res) => {
 });
 
 router.post('/sellers', validateBody(createSellerSchema), async (req, res) => {
+  const existingSeller = await prisma.seller.findUnique({
+    where: { email: req.body.email },
+    select: { id: true },
+  });
+  if (existingSeller) {
+    throw new AppError('Email ini sudah terdaftar sebagai toko.', 409);
+  }
+
   const seller = await prisma.seller.create({
     data: req.body,
   });
