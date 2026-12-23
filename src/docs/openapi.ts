@@ -65,7 +65,7 @@ export const openApiSpec = {
                 type: 'object',
                 required: ['sellerId', 'title', 'price'],
                 properties: {
-                  sellerId: { type: 'string', example: 'seller-demo-1' },
+                  sellerId: { type: 'string', example: 'seller_123' },
                   title: { type: 'string', example: 'Mouse Gaming Wireless' },
                   description: { type: 'string' },
                   price: { type: 'integer', example: 250000 },
@@ -100,11 +100,11 @@ export const openApiSpec = {
                 type: 'object',
                 required: ['sellerId', 'title'],
                 properties: {
-                  sellerId: { type: 'string', example: 'seller-demo-1' },
+                  sellerId: { type: 'string', example: 'seller_123' },
                   title: { type: 'string', example: 'Live Unboxing Gadget Akhir Pekan' },
                   description: { type: 'string' },
                   scheduledAt: { type: 'string', format: 'date-time' },
-                  productIds: { type: 'array', items: { type: 'string' }, example: ['prod-demo-1'] },
+                  productIds: { type: 'array', items: { type: 'string' }, example: ['product_123'] },
                 },
               },
             },
@@ -166,8 +166,8 @@ export const openApiSpec = {
                 type: 'object',
                 required: ['sellerId', 'title', 'videoUrl'],
                 properties: {
-                  sellerId: { type: 'string', example: 'seller-demo-1' },
-                  productId: { type: 'string', example: 'prod-demo-1' },
+                  sellerId: { type: 'string', example: 'seller_123' },
+                  productId: { type: 'string', example: 'product_123' },
                   title: { type: 'string', example: 'Review Earbuds ANC 30 Detik' },
                   caption: { type: 'string', example: 'Suara jernih banget!' },
                   videoUrl: { type: 'string', example: 'https://example.com/videos/earbuds.mp4' },
@@ -214,7 +214,7 @@ export const openApiSpec = {
                 type: 'object',
                 required: ['sellerId', 'title', 'startAt', 'endAt'],
                 properties: {
-                  sellerId: { type: 'string', example: 'seller-demo-1' },
+                  sellerId: { type: 'string', example: 'seller_123' },
                   title: { type: 'string', example: 'Flash Sale Jam 12.00' },
                   startAt: { type: 'string', format: 'date-time', example: '2026-12-15T12:00:00.000Z' },
                   endAt: { type: 'string', format: 'date-time', example: '2026-12-15T14:00:00.000Z' },
@@ -224,7 +224,7 @@ export const openApiSpec = {
                     items: {
                       type: 'object',
                       properties: {
-                        productId: { type: 'string', example: 'prod-demo-1' },
+                        productId: { type: 'string', example: 'product_123' },
                         promoPrice: { type: 'integer', example: 249000 },
                         quota: { type: 'integer', example: 10 },
                         maxPerBuyer: { type: 'integer', example: 1 },
@@ -271,8 +271,8 @@ export const openApiSpec = {
                 type: 'object',
                 required: ['sellerId', 'productName'],
                 properties: {
-                  sellerId: { type: 'string', example: 'seller-demo-1' },
-                  productId: { type: 'string', example: 'prod-demo-1' },
+                  sellerId: { type: 'string', example: 'seller_123' },
+                  productId: { type: 'string', example: 'product_123' },
                   productName: { type: 'string', example: 'Earbuds Wireless ANC Pro' },
                   category: { type: 'string', example: 'Elektronik' },
                   keyFeatures: { type: 'array', items: { type: 'string' }, example: ['ANC 35dB', 'Baterai 24 jam'] },
@@ -297,7 +297,7 @@ export const openApiSpec = {
                 type: 'object',
                 required: ['sellerId', 'productName'],
                 properties: {
-                  sellerId: { type: 'string', example: 'seller-demo-1' },
+                  sellerId: { type: 'string', example: 'seller_123' },
                   productName: { type: 'string', example: 'Earbuds Wireless ANC Pro' },
                   category: { type: 'string', example: 'Elektronik' },
                   costPrice: { type: 'integer', example: 200000 },
@@ -322,8 +322,8 @@ export const openApiSpec = {
                 type: 'object',
                 required: ['sellerId', 'buyerMessage'],
                 properties: {
-                  sellerId: { type: 'string', example: 'seller-demo-1' },
-                  productId: { type: 'string', example: 'prod-demo-1' },
+                  sellerId: { type: 'string', example: 'seller_123' },
+                  productId: { type: 'string', example: 'product_123' },
                   buyerMessage: { type: 'string', example: 'Kak barang ini ready dan bisa dikirim hari ini?' },
                   tone: { type: 'string', enum: ['FRIENDLY', 'FORMAL', 'CONCISE'], example: 'FRIENDLY' },
                 },

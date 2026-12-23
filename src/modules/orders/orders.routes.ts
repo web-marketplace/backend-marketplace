@@ -9,7 +9,7 @@ import { validateBody } from '../../middleware/validate';
 const router = Router();
 
 const createOrderSchema = z.object({
-  sellerId: z.string().min(1).optional().default('seller-demo-1'),
+  sellerId: z.string().trim().min(1),
   buyerName: z.string().trim().min(1).max(100).optional().default('Pembeli'),
   buyerEmail: z.string().trim().email().optional().nullable(),
   outletName: z.string().trim().min(1).max(160),

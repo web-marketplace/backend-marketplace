@@ -25,7 +25,7 @@ const createProductSchema = z.object({
   description: z.string().max(4000).optional().default(''),
   price: z.number().int().positive(),
   stock: z.number().int().min(0).optional().default(0),
-  category: z.string().min(1).max(80).optional().default('Umum'),
+  category: z.string().trim().min(1).max(80).optional().default('Umum'),
   imageUrl: z.string().url().optional().nullable(),
 });
 
