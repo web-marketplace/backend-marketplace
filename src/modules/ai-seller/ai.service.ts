@@ -374,6 +374,10 @@ ${input.language === 'en' ? 'Reply ONLY in JSON with this structure:' : 'Balas H
     lines.push(input.language === 'en'
       ? `Found ${input.matchedCompetitors.length} relevant competitor products. See the comparison cards for prices and stock.`
       : `Ditemukan ${input.matchedCompetitors.length} produk kompetitor yang relevan. Lihat kartu perbandingan untuk rincian harga dan stok.`);
+  } else if (input.includeComparison) {
+    lines.push(input.language === 'en'
+      ? 'No exact product-name matches were found in the competitor catalog.'
+      : 'Tidak ditemukan produk dengan nama yang cocok di katalog kompetitor.');
   } else if (lower.includes('catalog') || lower.includes('product') || lower.includes('stock') || lower.includes('katalog') || lower.includes('produk') || lower.includes('stok')) {
     lines.push(input.language === 'en'
       ? `Your store, ${input.sellerStoreName}, has ${input.ownProducts.length} active products:`

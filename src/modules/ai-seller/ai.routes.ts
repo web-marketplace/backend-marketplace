@@ -202,38 +202,41 @@ router.post('/ai/consult', validateBody(consultSchema), async (req, res) => {
     .split(/[^a-z0-9]+/)
     .filter((w: string) => w.length >= 3 && !['yang', 'dan', 'atau', 'dari', 'dengan', 'untuk', 'apa', 'aja', 'saja', 'jual', 'toko', 'lain', 'seller', 'harga', 'bandingkan', 'persaingan', 'kompetitor', 'produk', 'barang'].includes(w));
 
-  const focusProduct =
-    (productId ? ownProducts.find((p) => p.id === productId) : undefined) ||
-    ownProducts.find((p) =>
-      tokens.some((t: string) => p.title.toLowerCase().includes(t) || p.category.toLowerCase().includes(t))
-    );
+  const normalizeTitle = (value: string) => value
+    .toLowerCase()
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+  const focusProduct = productId
+    ? ownProducts.find((product) => product.id === productId)
+    : ownProducts
+        .map((product) => ({
+          product,
+          score: tokens.filter((token: string) => normalizeTitle(product.title).includes(token)).length,
+        }))
+        .filter((match) => match.score > 0)
+        .sort((a, b) => b.score - a.score)[0]?.product;
 
-  const scoredCompetitors = competitorProducts
-    .map((comp) => {
-      let score = 0;
-      const hay = `${comp.title} ${comp.category} ${comp.storeName}`.toLowerCase();
-      for (const t of tokens) {
-        if (hay.includes(t)) score += 3;
-      }
-      if (focusProduct && comp.category.toLowerCase() === focusProduct.category.toLowerCase()) {
-        score += 2;
-      }
-      return { comp, score };
-    })
-    .sort((a, b) => b.score - a.score || a.comp.price - b.comp.price);
-
-  const hasSpecificMatch = scoredCompetitors.some((item) => item.score > 0);
-  const selectedCompetitors = (
-    hasSpecificMatch ? scoredCompetitors.filter((item) => item.score > 0) : scoredCompetitors
-  )
-    .slice(0, 6)
-    .map((item) => item.comp);
+  const focusTitleTokens = focusProduct
+    ? normalizeTitle(focusProduct.title).split(' ').filter((token) => token.length >= 2)
+    : [];
+  const minimumTitleMatches = focusTitleTokens.length <= 1 ? focusTitleTokens.length : 2;
+  const selectedCompetitors = includeComparison && focusProduct
+    ? competitorProducts
+        .map((competitor) => ({
+          competitor,
+          titleMatches: focusTitleTokens.filter((token) => normalizeTitle(competitor.title).split(' ').includes(token)).length,
+        }))
+        .filter((match) => match.titleMatches >= minimumTitleMatches)
+        .sort((a, b) => b.titleMatches - a.titleMatches || a.competitor.price - b.competitor.price)
+        .slice(0, 6)
+        .map((match) => match.competitor)
+    : [];
 
   const matchedCompetitors: CompetitorCard[] = includeComparison
     ? selectedCompetitors.map((comp) => {
-        const refOwn =
-          focusProduct ||
-          ownProducts.find((p) => p.category.toLowerCase() === comp.category.toLowerCase());
+        const refOwn = focusProduct;
         return {
           id: comp.id,
           sellerId: comp.sellerId,
@@ -259,8 +262,8 @@ router.post('/ai/consult', validateBody(consultSchema), async (req, res) => {
     message,
     language,
     includeComparison,
-    ownProducts,
-    competitorProducts,
+    ownProducts: includeComparison && !focusProduct ? [] : focusProduct ? [focusProduct] : ownProducts,
+    competitorProducts: includeComparison ? selectedCompetitors : [],
     matchedCompetitors,
   });
 
