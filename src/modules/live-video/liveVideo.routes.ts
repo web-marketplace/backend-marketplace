@@ -204,7 +204,7 @@ router.post('/live-sessions', validateBody(createLiveSessionSchema), async (req,
         create: productIds.map((productId: string, index: number) => ({
           productId,
           displayOrder: index,
-          isPinned: index === 0,
+          isPinned: true,
         })),
       },
     },
@@ -345,13 +345,6 @@ router.patch(
   '/live-sessions/:id/products/:productId',
   validateBody(updateLiveProductSchema),
   async (req, res) => {
-    if (req.body.isPinned === true) {
-      await prisma.liveSessionProduct.updateMany({
-        where: { liveSessionId: req.params.id },
-        data: { isPinned: false },
-      });
-    }
-
     const updated = await prisma.liveSessionProduct.update({
       where: {
         liveSessionId_productId: {
@@ -399,6 +392,7 @@ const uploadVideoMiddleware = multer({
 const uploadShortVideoFieldsSchema = z.object({
   sellerId: z.string().min(1),
   productId: z.string().min(1).optional().nullable(),
+  affiliateProductIds: z.array(z.string().min(1)).optional().default([]),
   title: z.string().min(3).max(160),
   caption: z.string().max(1000).optional().default(''),
   durationSeconds: z.coerce.number().int().min(1).max(300).optional().default(30),
@@ -416,6 +410,7 @@ router.post(
     const parsed = uploadShortVideoFieldsSchema.parse({
       ...req.body,
       productId: req.body.productId ? req.body.productId : null,
+      affiliateProductIds: req.body.affiliateProductIds ? JSON.parse(req.body.affiliateProductIds) : [],
     });
 
     const seller = await prisma.seller.findUnique({ where: { id: parsed.sellerId } });
@@ -423,11 +418,13 @@ router.post(
       throw new AppError('Seller not found', 404);
     }
 
-    if (parsed.productId) {
-      const product = await prisma.product.findUnique({ where: { id: parsed.productId } });
-      if (!product || product.sellerId !== parsed.sellerId) {
-        throw new AppError('Product not found for this seller', 404);
-      }
+    const affiliateProductIds = Array.from(new Set([
+      ...parsed.affiliateProductIds,
+      ...(parsed.productId ? [parsed.productId] : []),
+    ]));
+    if (affiliateProductIds.length) {
+      const count = await prisma.product.count({ where: { id: { in: affiliateProductIds }, sellerId: parsed.sellerId } });
+      if (count !== affiliateProductIds.length) throw new AppError('One or more affiliate products do not belong to this seller', 404);
     }
 
     const requestOrigin = `${req.protocol}://${req.get('host') || 'localhost:3000'}`;
@@ -442,7 +439,8 @@ router.post(
     const video = await prisma.shortVideo.create({
       data: {
         sellerId: parsed.sellerId,
-        productId: parsed.productId ?? null,
+        productId: affiliateProductIds[0] ?? null,
+        affiliateProductIds: JSON.stringify(affiliateProductIds),
         title: parsed.title,
         caption: parsed.caption,
         videoUrl: uploaded.publicUrl,
@@ -459,6 +457,7 @@ router.post(
 const createShortVideoSchema = z.object({
   sellerId: z.string().min(1),
   productId: z.string().min(1).optional().nullable(),
+  affiliateProductIds: z.array(z.string().min(1)).optional().default([]),
   title: z.string().min(3).max(160),
   caption: z.string().max(1000).optional().default(''),
   videoUrl: z.string().url(),
@@ -496,8 +495,16 @@ router.get('/short-videos', async (req, res) => {
     },
     orderBy: { createdAt: 'desc' },
   });
+  const enriched = await Promise.all(videos.map(async (video) => {
+    let affiliateProductIds: string[] = [];
+    try { affiliateProductIds = JSON.parse(video.affiliateProductIds || '[]'); } catch { affiliateProductIds = video.productId ? [video.productId] : []; }
+    const affiliateProducts = affiliateProductIds.length
+      ? await prisma.product.findMany({ where: { id: { in: affiliateProductIds } }, select: { id: true, title: true, price: true, imageUrl: true, category: true } })
+      : [];
+    return { ...video, affiliateProductIds, affiliateProducts };
+  }));
 
-  sendSuccess(res, videos);
+  sendSuccess(res, enriched);
 });
 
 router.get('/short-videos/:id', async (req, res) => {
@@ -513,26 +520,30 @@ router.get('/short-videos/:id', async (req, res) => {
     throw new AppError('Short video not found', 404);
   }
 
-  sendSuccess(res, video);
+  let affiliateProductIds: string[] = [];
+  try { affiliateProductIds = JSON.parse(video.affiliateProductIds || '[]'); } catch { affiliateProductIds = video.productId ? [video.productId] : []; }
+  const affiliateProducts = affiliateProductIds.length
+    ? await prisma.product.findMany({ where: { id: { in: affiliateProductIds } } })
+    : [];
+  sendSuccess(res, { ...video, affiliateProductIds, affiliateProducts });
 });
 
 router.post('/short-videos', validateBody(createShortVideoSchema), async (req, res) => {
   const { sellerId, productId } = req.body;
+  const affiliateProductIds = Array.from(new Set([...(req.body.affiliateProductIds || []), ...(productId ? [productId] : [])]));
 
   const seller = await prisma.seller.findUnique({ where: { id: sellerId } });
   if (!seller) {
     throw new AppError('Seller not found', 404);
   }
 
-  if (productId) {
-    const product = await prisma.product.findUnique({ where: { id: productId } });
-    if (!product || product.sellerId !== sellerId) {
-      throw new AppError('Product not found for this seller', 404);
-    }
+  if (affiliateProductIds.length) {
+    const count = await prisma.product.count({ where: { id: { in: affiliateProductIds }, sellerId } });
+    if (count !== affiliateProductIds.length) throw new AppError('One or more affiliate products do not belong to this seller', 404);
   }
 
   const video = await prisma.shortVideo.create({
-    data: req.body,
+    data: { ...req.body, productId: affiliateProductIds[0] ?? null, affiliateProductIds: JSON.stringify(affiliateProductIds) },
     include: { product: true },
   });
 
@@ -545,16 +556,19 @@ router.patch('/short-videos/:id', validateBody(updateShortVideoSchema), async (r
     throw new AppError('Short video not found', 404);
   }
 
-  if (req.body.productId) {
-    const product = await prisma.product.findUnique({ where: { id: req.body.productId } });
-    if (!product || product.sellerId !== existing.sellerId) {
-      throw new AppError('Product not found for this seller', 404);
-    }
+  const affiliateProductIds = req.body.affiliateProductIds
+    ? Array.from(new Set([...(req.body.affiliateProductIds || []), ...(req.body.productId ? [req.body.productId] : [])]))
+    : req.body.productId === undefined
+      ? JSON.parse(existing.affiliateProductIds || '[]')
+      : req.body.productId ? [req.body.productId] : [];
+  if (affiliateProductIds.length) {
+    const count = await prisma.product.count({ where: { id: { in: affiliateProductIds }, sellerId: existing.sellerId } });
+    if (count !== affiliateProductIds.length) throw new AppError('One or more affiliate products do not belong to this seller', 404);
   }
 
   const video = await prisma.shortVideo.update({
     where: { id: req.params.id },
-    data: req.body,
+    data: { ...req.body, productId: affiliateProductIds[0] ?? null, affiliateProductIds: JSON.stringify(affiliateProductIds) },
     include: { product: true },
   });
 

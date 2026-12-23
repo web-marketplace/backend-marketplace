@@ -1,0 +1,1 @@
+-- Existing database baseline. Existing schema is adopted without changes.

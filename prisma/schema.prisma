@@ -147,6 +147,7 @@ model ShortVideo {
   id              String      @id @default(cuid())
   sellerId        String
   productId       String?
+  affiliateProductIds String  @default("[]")
   title           String
   caption         String      @default("")
   videoUrl        String
